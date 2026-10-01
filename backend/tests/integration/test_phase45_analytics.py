@@ -2,7 +2,14 @@
 
 import math
 
-from app.db.models import Fixture, Prediction, PredictionRun, ProviderPrediction
+from app.db.models import (
+    Fixture,
+    League,
+    Prediction,
+    PredictionRun,
+    ProviderPrediction,
+    TeamSeasonStatistic,
+)
 from app.db.session import SessionLocal
 from app.services.analytics import (
     PlayerComparisonService,
@@ -67,12 +74,49 @@ def test_team_strength_is_league_normalized(db_session, fake_provider):
     ingest_everything(fake_provider)
     strength = TeamStrengthService(db_session).strength(101, league_id=42, season=2025)
 
-    assert strength["weights_version"] == "team-score-v1"
+    assert strength["weights_version"] == "team-score-v2"
     assert set(strength["components"]) == {"attack", "defense", "consistency"}
     assert strength["league_context"]["avg_goals_for_per_game"] is not None
     # Alpha scored 2 in its only match (league avg is lower) → above-average attack
     assert strength["components"]["attack"]["score"] > 50
     assert strength["sample"]["played"] == 1
+
+
+def test_team_strength_consistency_ignores_other_competitions(db_session, fake_provider):
+    """A cup/other-league match must not affect the league-season consistency component."""
+    from datetime import UTC, datetime
+
+    ingest_everything(fake_provider)
+    with SessionLocal() as db:
+        db.add(League(id=999, name="Other Cup"))
+        # Alpha: three league-42 wins (501/507/508); the cup thrashing must not count.
+        db.add(
+            Fixture(
+                id=599,
+                league_id=999,
+                season=2025,
+                date_utc=datetime(2025, 8, 1, tzinfo=UTC),
+                status_short="FT",
+                status_long="Match Finished",
+                home_team_id=101,
+                away_team_id=102,
+                home_goals=0,
+                away_goals=5,
+            )
+        )
+        # Standings only recorded one match; widen the aggregate so the consistency
+        # component is computed at all (needs >= MIN_TEAM_MATCHES).
+        alpha = (
+            db.query(TeamSeasonStatistic)
+            .filter(TeamSeasonStatistic.team_id == 101, TeamSeasonStatistic.season == 2025)
+            .one()
+        )
+        alpha.played, alpha.wins = 3, 3
+        db.commit()
+
+    strength = TeamStrengthService(db_session).strength(101, league_id=42, season=2025)
+    assert strength["weights_version"] == "team-score-v2"
+    assert strength["components"]["consistency"]["score"] == 100.0
 
 
 def test_team_strength_missing_team(db_session, fake_provider):

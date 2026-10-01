@@ -101,15 +101,20 @@ class TeamStrengthService:
 
         consistency = None
         if played is not None and played >= MIN_TEAM_MATCHES:
-            finished = (
+            # Same league-season only: cup/other-competition matches must not
+            # leak into a league-season consistency measure (fixed in team-score-v2).
+            finished_query = (
                 self.db.query(Fixture)
                 .filter(
                     (Fixture.home_team_id == team_id) | (Fixture.away_team_id == team_id),
                     Fixture.status_short == "FT",
                 )
-                .order_by(Fixture.date_utc.asc())
-                .all()
             )
+            if resolved_league is not None:
+                finished_query = finished_query.filter(Fixture.league_id == resolved_league)
+            if resolved_season is not None:
+                finished_query = finished_query.filter(Fixture.season == resolved_season)
+            finished = finished_query.order_by(Fixture.date_utc.asc()).all()
             points = [self._result_points(f, team_id) for f in finished]
             if len(points) >= MIN_TEAM_MATCHES:
                 std = statistics.pstdev(points)

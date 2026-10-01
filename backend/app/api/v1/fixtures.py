@@ -117,19 +117,27 @@ def get_fixture_lineups(fixture_id: int, db: Session = Depends(get_db)):
     if db.get(Fixture, fixture_id) is None:
         raise HTTPException(status_code=404, detail="Fixture not found")
     lineups = db.query(FixtureLineup).filter(FixtureLineup.fixture_id == fixture_id).all()
+    # Batched lookups: one query per table instead of one per lineup (N+1).
+    team_ids = {lineup.team_id for lineup in lineups if lineup.team_id is not None}
+    teams = {t.id: t for t in db.query(Team).filter(Team.id.in_(team_ids))} if team_ids else {}
+    players = (
+        db.query(FixtureLineupPlayer)
+        .filter(FixtureLineupPlayer.fixture_id == fixture_id)
+        .order_by(FixtureLineupPlayer.team_id, FixtureLineupPlayer.shirt_number)
+        .all()
+        if lineups
+        else []
+    )
+    players_by_team: dict[int, list[FixtureLineupPlayer]] = {}
+    for player in players:
+        players_by_team.setdefault(player.team_id, []).append(player)
+
     results = []
     for lineup in lineups:
-        team = db.get(Team, lineup.team_id)
-        players = (
-            db.query(FixtureLineupPlayer)
-            .filter(
-                FixtureLineupPlayer.fixture_id == fixture_id,
-                FixtureLineupPlayer.team_id == lineup.team_id,
-            )
-            .all()
-        )
-        starters = [p for p in players if p.is_starter]
-        substitutes = [p for p in players if not p.is_starter]
+        team = teams.get(lineup.team_id)
+        team_players = players_by_team.get(lineup.team_id, [])
+        starters = [p for p in team_players if p.is_starter]
+        substitutes = [p for p in team_players if not p.is_starter]
         results.append(
             {
                 "team_id": lineup.team_id,

@@ -79,6 +79,43 @@ def test_match_center_endpoints(client, fake_provider):
     assert missing.status_code == 404
 
 
+def test_lineups_payload_and_query_count(client, fake_provider):
+    """Lineups payload stays stable and the endpoint batches its lookups (no N+1)."""
+    from sqlalchemy import event
+
+    from app.db.session import engine
+
+    ingest_everything(fake_provider)
+    with SessionLocal() as db:
+        FixtureDetailSyncService(db, fake_provider).sync(501)
+
+    statements: list[str] = []
+
+    def _record(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        response = client.get("/api/v1/fixtures/501/lineups")
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    alpha = next(lu for lu in body["results"] if lu["team_id"] == 101)
+    assert alpha["team_name"] == "Alpha FC"
+    assert alpha["team_logo"] is None
+    assert alpha["formation"] == "4-3-3"
+    assert len(alpha["starters"]) == 2
+    assert len(alpha["substitutes"]) == 2
+
+    selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    # fixture existence + lineups + batched teams + batched players = 4 selects;
+    # the old per-lineup loop needed 6+ and grows with team count.
+    assert len(selects) <= 4
+
+
 def test_team_and_player_overview(client, fake_provider):
     ingest_everything(fake_provider)
 

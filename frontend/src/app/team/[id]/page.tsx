@@ -182,7 +182,7 @@ function TeamPageContent() {
         <CardHeader>
           <CardTitle>Strength profile</CardTitle>
           <span className="text-xs text-faint">
-            {strengthQuery.data?.weights_version ?? "team-score-v1"} · league-normalized
+            {strengthQuery.data?.weights_version ?? "team-score-v2"} · league-normalized
           </span>
         </CardHeader>
         <CardContent>

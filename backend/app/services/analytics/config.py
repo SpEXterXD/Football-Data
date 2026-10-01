@@ -94,7 +94,9 @@ NEUTRAL_SCORE = 50.0
 MATCHES_FOR_FULL_CONFIDENCE = 10  # appearances for "high" sample confidence
 
 # ── Team strength (spec §6) ──────────────────────────────────────────────────
-TEAM_SCORE_VERSION = "team-score-v1"
+# v2: the consistency component only counts finished fixtures of the same
+# league-season (previously cup/other-competition matches leaked in).
+TEAM_SCORE_VERSION = "team-score-v2"
 TEAM_COMPONENT_WEIGHTS: dict[str, float] = {
     "attack": 0.35,
     "defense": 0.35,
