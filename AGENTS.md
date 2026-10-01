@@ -24,7 +24,7 @@ authoritative in-repo docs are `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs
 - ❌ **Phase 6 — Hardening (not started)**: auth + favorites endpoints (schema exists), clean-clone Docker verification.
 - ❌ **V2 (not started, schema-ready)**: Elo/LightGBM/ensemble models behind the same ABC, Monte Carlo simulation, scouting, reports, personalized dashboard.
 
-Test suite: **94 backend tests** (zero API key, zero network — SQLite + static fake provider) and **11 frontend tests** (`npm test`, vitest + testing-library). Ruff-clean; frontend passes `tsc --noEmit` and `next build`. The repo is under **git** with a GitHub Actions CI (`.github/workflows/ci.yml`: backend pytest+ruff, frontend vitest+tsc+build).
+Test suite: **98 backend tests** (zero API key, zero network — SQLite + static fake provider) and **11 frontend tests** (`npm test`, vitest + testing-library). Ruff-clean; frontend passes `tsc --noEmit` and `next build`. The repo is under **git** but has **no CI/CD** — run the local checks in section 4 manually and keep the suite green between commits.
 
 ## 2. Golden rules (invariants — never break these)
 
@@ -80,7 +80,7 @@ python -m scripts.bootstrap_demo              # ingest demo dataset (+ generate 
 # Frontend
 cd frontend && npm install && npm run dev     # NEXT_PUBLIC_API_URL defaults to http://127.0.0.1:8000
 
-# Checks
+# Checks (run manually — there is no CI in this repo)
 cd backend && .venv/Scripts/python -m pytest -q && .venv/Scripts/python -m ruff check app scripts tests
 cd frontend && npm test && npx tsc --noEmit && npm run build
 ```
@@ -92,7 +92,8 @@ Gotchas:
 - Celery on Windows needs `--pool=solo` (already baked into the compose command).
 - `pytest` must import `tests/conftest.py` before the app (it sets env vars first) — running the
   standard `pytest` binary from `backend/` handles this.
-- The repo is **not** a git repository yet.
+- The repo is under **git** (local checks only — there is no CI/CD), so run the checks above after
+  every change and keep the suite green between commits.
 
 ## 5. Repository map
 
