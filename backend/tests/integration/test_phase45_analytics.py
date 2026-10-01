@@ -231,6 +231,24 @@ def test_refresh_league_generates_for_upcoming_and_backfill(db_session, fake_pro
         assert row.actual_away_goals == 0
 
 
+def test_prediction_payload_exposes_markets_and_confidence(db_session, fake_provider):
+    ingest_everything(fake_provider)
+    service = PredictionService(db_session)
+    payload = service.predict_fixture(504)
+
+    assert payload["over_under_2_5"] is not None
+    assert payload["btts"] is not None
+    assert 0.0 <= payload["over_under_2_5"] <= 1.0
+    assert 0.0 <= payload["btts"] <= 1.0
+    assert payload["confidence"] in ("low", "medium", "high")
+    # confidence derives from the season aggregates seeded by standings (1 match each)
+    assert payload["confidence"] == "low"
+    # payload markets are re-derived from stored (rounded) λ — within tolerance of predict()
+    prediction = service.model.predict(service._features(db_session.get(Fixture, 504))[0])
+    assert abs(payload["over_under_2_5"] - prediction.over_2_5) < 0.005
+    assert abs(payload["btts"] - prediction.btts) < 0.005
+
+
 def test_external_signal_sync_and_normalization(db_session, fake_provider):
     ingest_everything(fake_provider)
     stats = ProviderPredictionSyncService(db_session, fake_provider).sync_fixture(504)

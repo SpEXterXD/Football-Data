@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfidenceBadge } from "@/components/score-meter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatRating, orDash } from "@/lib/format";
 import type { FixturePrediction } from "@/lib/types";
@@ -57,6 +58,21 @@ export function PredictionCard({ prediction }: { prediction: FixturePrediction }
               <dd className="num font-semibold">{model.expected_goals.away === null ? "—" : formatRating(model.expected_goals.away)}</dd>
             </div>
           </dl>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded border border-line bg-surface-2 px-2.5 py-2 text-sm">
+            <span>
+              Over 2.5:{" "}
+              <span className="num font-semibold">
+                {model.over_under_2_5 === null ? "N/A" : `${Math.round(model.over_under_2_5 * 100)}%`}
+              </span>
+            </span>
+            <span>
+              BTTS:{" "}
+              <span className="num font-semibold">
+                {model.btts === null ? "N/A" : `${Math.round(model.btts * 100)}%`}
+              </span>
+            </span>
+            <ConfidenceBadge confidence={model.confidence} />
+          </div>
           <PredictionBanner text={banner} />
         </CardContent>
       </Card>

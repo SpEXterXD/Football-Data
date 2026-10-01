@@ -21,7 +21,7 @@ from app.services.analytics.config import (
     PROVIDER_PREDICTION_LABEL,
 )
 from app.services.analytics.models import ModelFeatures, PredictionModel
-from app.services.analytics.models.poisson import PoissonGoalModel
+from app.services.analytics.models.poisson import PoissonGoalModel, derive_markets
 
 FINISHED_STATUSES = ("FT", "AET", "PEN")
 
@@ -302,9 +302,48 @@ class PredictionService:
             "raw": payload,
         }
 
+    def _sample_confidence(self, fixture: Fixture) -> str | None:
+        """Model confidence from how many matches each team has behind its rates.
+
+        Uses the same thresholds as the model itself (model.confidence on a
+        features shell) so there is a single definition of low/medium/high.
+        """
+        if fixture.league_id is None or fixture.season is None:
+            return None
+        if fixture.home_team_id is None or fixture.away_team_id is None:
+            return None
+        rows = (
+            self.db.query(TeamSeasonStatistic.team_id, TeamSeasonStatistic.played)
+            .filter(
+                TeamSeasonStatistic.team_id.in_([fixture.home_team_id, fixture.away_team_id]),
+                TeamSeasonStatistic.league_id == fixture.league_id,
+                TeamSeasonStatistic.season == fixture.season,
+            )
+            .all()
+        )
+        played = {team_id: count or 0 for team_id, count in rows}
+        features = ModelFeatures(
+            home_team_id=fixture.home_team_id,
+            away_team_id=fixture.away_team_id,
+            home_matches=played.get(fixture.home_team_id, 0),
+            away_matches=played.get(fixture.away_team_id, 0),
+        )
+        return self.model.confidence(features)
+
     def _payload(self, fixture: Fixture, row: Prediction, inputs: dict) -> dict:
         home = self.db.get(Team, fixture.home_team_id) if fixture.home_team_id else None
         away = self.db.get(Team, fixture.away_team_id) if fixture.away_team_id else None
+
+        over_2_5 = btts = None
+        if row.expected_home_goals is not None and row.expected_away_goals is not None:
+            # Re-derive the matrix markets from the stored (Numeric-rounded) λ
+            # values through the model's own derivation so payload and predict()
+            # cannot drift. Stored λ are rounded to 3 decimals, so these can sit
+            # within ~1e-3 of a full-precision predict() call.
+            markets = derive_markets(float(row.expected_home_goals), float(row.expected_away_goals))
+            over_2_5 = round(markets["over_2_5"], 4)
+            btts = round(markets["btts"], 4)
+
         return {
             "model_version": self.model.version,
             "fixture_id": fixture.id,
@@ -320,6 +359,9 @@ class PredictionService:
                 "away": float(row.expected_away_goals) if row.expected_away_goals is not None else None,
             },
             "predicted_score": row.predicted_score,
+            "over_under_2_5": over_2_5,
+            "btts": btts,
+            "confidence": self._sample_confidence(fixture),
             "actual_result": row.actual_result,
             "inputs": inputs,
             "banner": PREDICTION_BANNER,

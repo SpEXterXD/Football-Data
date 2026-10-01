@@ -414,6 +414,9 @@ export type ModelPredictionPayload = {
   probabilities: { home: number | null; draw: number | null; away: number | null };
   expected_goals: { home: number | null; away: number | null };
   predicted_score: string | null;
+  over_under_2_5: number | null;
+  btts: number | null;
+  confidence: "low" | "medium" | "high" | null;
   actual_result: string | null;
   inputs: Record<string, unknown>;
 };
