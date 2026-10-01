@@ -19,11 +19,12 @@ authoritative in-repo docs are `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs
 - ✅ **Phase 2 — Data layer**: full §12 schema, API-Football client (rate limiting, Redis caching with per-endpoint TTLs, retries, batching), coverage-aware sync services, idempotent upserts, `sync_runs` audit, demo mode.
 - ✅ **Phase 3 — Core UI**: dashboard, league, match center (timeline/stats/line-ups/prediction tabs), team, player pages; comparison pages; full search page.
 - ✅ **Phase 4 — Analytics**: form services, explainable player rating, team strength, comparisons with rule-table verdicts + head-to-head, rule-based insights, dashboard trending.
-- ✅ **Phase 5 — Prediction**: `PredictionModel` ABC + `PoissonGoalModel` (`poisson-v1`), prediction storage + audit runs + result backfill, provider "external signal" kept separate, responsible-language banner, worker task + CLI.
+- ✅ **Phase 5 — Prediction**: `PredictionModel` ABC + `PoissonGoalModel` (`poisson-v1`) and `PoissonSplitGoalModel` (`poisson-v1.1`, venue splits + Dixon-Coles), prediction storage + audit runs + inputs-hash skip + result backfill, provider "external signal" kept separate, responsible-language banner, worker tasks + CLI.
+- ✅ **Track record (post-plan hardening)**: `ModelMetricsService` (`model-metrics-v1`) scores backfilled, pre-kickoff predictions (accuracy/log-loss/Brier) against a naive frequency baseline, surfaced on the league page; retention pruning bounds the audit tables.
 - ❌ **Phase 6 — Hardening (not started)**: auth + favorites endpoints (schema exists), clean-clone Docker verification.
-- ❌ **V2 (not started, schema-ready)**: Elo/LightGBM/ensemble models behind the same ABC, backtesting over stored `actual_result`, Monte Carlo simulation, scouting, reports, personalized dashboard.
+- ❌ **V2 (not started, schema-ready)**: Elo/LightGBM/ensemble models behind the same ABC, Monte Carlo simulation, scouting, reports, personalized dashboard.
 
-Test suite: **67 backend tests**, zero API key, zero network (SQLite + static fake provider). Ruff-clean; frontend passes `tsc --noEmit` and `next build`.
+Test suite: **94 backend tests** (zero API key, zero network — SQLite + static fake provider) and **11 frontend tests** (`npm test`, vitest + testing-library). Ruff-clean; frontend passes `tsc --noEmit` and `next build`. The repo is under **git** with a GitHub Actions CI (`.github/workflows/ci.yml`: backend pytest+ruff, frontend vitest+tsc+build).
 
 ## 2. Golden rules (invariants — never break these)
 
@@ -32,9 +33,10 @@ Test suite: **67 backend tests**, zero API key, zero network (SQLite + static fa
    PostgreSQL/Redis. This is the quota-protection boundary.
 2. **No scoring math outside `app/services/analytics/`.** Routes do parse → service → serialize.
    All weights/thresholds live in `app/services/analytics/config.py` behind version strings
-   (`player-score-v1`, `team-score-v1`, `comparison-thresholds-v1`, `insight-rules-v1`,
-   `trending-v1`, `form-windows-v1`, `poisson-v1`). Changing a number = bump the version; never
-   silently rewrite what historical outputs meant.
+   (`player-score-v1`, `team-score-v2`, `comparison-thresholds-v1`, `insight-rules-v1`,
+   `trending-v1`, `form-windows-v1`, `poisson-v1`, `poisson-v1.1`, `baseline-frequency-v1`,
+   `model-metrics-v1`, `prediction-features-v2`). Changing a number or an output's meaning = bump
+   the version; never silently rewrite what historical outputs meant.
 3. **Never fabricate football data.** Missing fields are stored as `NULL` and rendered as N/A in the
    UI — never zeros, never invented values. Analytics components with missing inputs are `None` and
    excluded from weighted means (weights renormalized).
@@ -80,7 +82,7 @@ cd frontend && npm install && npm run dev     # NEXT_PUBLIC_API_URL defaults to 
 
 # Checks
 cd backend && .venv/Scripts/python -m pytest -q && .venv/Scripts/python -m ruff check app scripts tests
-cd frontend && npx tsc --noEmit && npm run build
+cd frontend && npm test && npx tsc --noEmit && npm run build
 ```
 
 Gotchas:
@@ -109,7 +111,9 @@ fut/
 │   │   │   │                  #   injuries/provider_predictions), normalize.py, coverage.py, sync_run.py
 │   │   │   ├── analytics/     # Domain math: config.py (ALL thresholds/weights, versioned),
 │   │   │   │                  #   player_form, team_form, player_rating, team_strength, comparison,
-│   │   │   │                  #   insights, prediction (service), models/ (base ABC + poisson.py)
+│   │   │   │                  #   insights, prediction (service), model_metrics (track record),
+│   │   │   │                  #   models/ (base ABC, poisson.py with v1 + v1.1, make_prediction_model)
+│   │   │   ├── maintenance.py # RetentionService: audit-table pruning (no scoring math)
 │   │   │   └── provider_factory.py  # demo vs live client selection
 │   │   └── workers/           # celery_app.py (beat schedule), tasks.py
 │   ├── alembic/versions/      # f155b44deb1d initial schema + a7c3f9d21b54 provider_predictions
@@ -133,11 +137,11 @@ fut/
 ### API surface (`/api/v1`)
 - `GET /health` — status, demo_mode flag, db/redis probes.
 - `GET /dashboard?league&season` — live/upcoming/recent fixtures + insights + trending + per-team form.
-- `GET /leagues`, `/leagues/{id}`, `/leagues/{id}/standings?season`, `/leagues/{id}/topscorers|topassists?season`, `/leagues/{id}/predictions?season` (stored poisson-v1 rows for NS fixtures + banner).
+- `GET /leagues`, `/leagues/{id}`, `/leagues/{id}/standings?season`, `/leagues/{id}/topscorers|topassists?season`, `/leagues/{id}/predictions?season` (stored default-model predictions for NS fixtures + banner), `/leagues/{id}/model-metrics?season` (stored track record + baseline; empty state, never zeros).
 - `GET /teams/{id}`, `/teams/{id}/overview?season&league` (standings + stats + form + recent/upcoming + squad), `/teams/{id}/strength?season&league`, `/teams/{id}/statistics?season`.
 - `GET /players/{id}`, `/players/{id}/statistics?season`, `/players/{id}/overview?season&league`, `/players/{id}/rating?season&league`.
 - `GET /players/compare?a&b&season&league`, `GET /teams/compare?a&b&season&league` — rule-table claims + verdict (+ H2H for teams).
-- `GET /fixtures` (filters: league/season/team/date/from/to/round/status/live; paginated), `/fixtures/live`, `/fixtures/{id}`, `/fixtures/{id}/events|lineups|statistics`, `/fixtures/{id}/prediction` (ours + labelled external + banner; generates on demand for NS fixtures — an intentional write-in-read-path).
+- `GET /fixtures` (filters: league/season/team/date/from/to/round/status/live; paginated), `/fixtures/live`, `/fixtures/{id}`, `/fixtures/{id}/events|lineups|statistics`, `/fixtures/{id}/prediction` (ours + labelled external + banner; idempotent on-demand generation for NS fixtures — regenerate only when the inputs hash changed — an intentional write-in-read-path), `POST /fixtures/{id}/prediction/refresh` (forced regeneration, NS only).
 - `GET /search?q=` — teams, players, leagues, fixtures (min 2 chars).
 
 **Route ordering matters**: the `compare` router is included before `teams`/`players` in
@@ -159,12 +163,18 @@ fut/
   threshold; overall verdict by claim count; team H2H from finished fixtures.
 - `InsightService.league_insights / league_trending` — typed rule insights (win streaks, conceded
   streaks, home/away gaps, rating surges, goal streaks) + rising/falling PPG deltas.
-- `PredictionService` — builds `ModelFeatures` from `TeamSeasonStatistic` + finished-fixture league
-  averages (league home/away goals per game; team GF/GA rates; matches played), calls the model,
-  upserts `predictions` (unique fixture+model_version), writes `PredictionRun` with an inputs hash,
-  `refresh_league` for all NS fixtures, `backfill_results` for finished ones, `serve_fixture`
-  (stored or generate-on-demand), `external_signal` (normalized provider payload from
+- `PredictionService` — builds `ModelFeatures` from `TeamSeasonStatistic` (overall **and** home/away
+  split rates) + finished-fixture league averages (league home/away goals per game; team GF/GA
+  rates; matches played), calls the model, upserts `predictions` (unique fixture+model_version),
+  writes `PredictionRun` with an inputs hash (model version + inputs — outputs never hashed),
+  `refresh_league` for NS fixtures **skipping unchanged inputs**, `backfill_results` for finished
+  ones, `serve_fixture` (stored when hash matches, regenerate on drift, refuse finished without a
+  stored row), `refresh_fixture` (forced), `league_model_pick` (dashboard's highest-confidence
+  upcoming prediction) and `external_signal` (normalized provider payload from
   `provider_predictions`).
+- `ModelMetricsService` (`model_metrics.py`) — track-record scoring with leakage guard, baseline
+  model, idempotent upserts into `model_metrics` (natural key model_version+league+season+metric;
+  migration `b5e8f2c47a19` added league_id/season). See docs/ANALYTICS.md §6.
 - `PoissonGoalModel` (`models/poisson.py`) — λ_home = league_home_avg × attack × defense-weakness
   (shrunk toward 1.0 with 5 pseudo-matches), score matrix 0..10 → 1X2, most-likely score, over/under
   2.5, BTTS, top-5 scorelines; `confidence()` from min team sample. Dixon-Coles adjustment is a
@@ -172,9 +182,11 @@ fut/
 
 ### Worker
 Beat schedule (when `WORKER_SCHEDULES_ENABLED=true`): `sync_live` (every `SYNC_LIVE_INTERVAL_SECONDS`,
-default 30s), `sync_fixtures_all`, `sync_standings_all`, and `refresh_predictions` (hourly: Poisson
-regeneration for NS fixtures + provider external-signal sync + result backfill). `beat_schedule` lives
-in `app/workers/celery_app.py`.
+default 30s), `sync_fixtures_all`, `sync_standings_all`, `refresh_predictions` (hourly: hash-skipped
+Poisson regeneration + external-signal sweep + result backfill), `compute_model_metrics` (daily) and
+`prune_retention` (daily; `PREDICTION_RUNS_RETENTION_DAYS=30`, `SYNC_RUNS_RETENTION_DAYS=90`).
+`beat_schedule` lives in `app/workers/celery_app.py`. `app/services/maintenance.py` holds the
+RetentionService (operational, no scoring math).
 
 ### Ingestion
 Sync services wrap `FootballDataProvider` (ABC with `get_leagues/get_teams/get_players/get_fixtures/
@@ -192,9 +204,11 @@ upsert helpers (natural keys = provider ids). `track_sync` audits every job.
   rating, saves; `position` stores provider codes `G`/`D`/`M`/`F`), `standings`, `injuries`,
   `transfers`, `head_to_head` (pair index).
 - `analytics.py`: `predictions` (1X2 probs, expected goals, predicted score, `actual_result` +
-  actual goals backfilled), `prediction_runs` (audit + inputs hash), `provider_predictions` (raw
-  external payload, unique fixture), plus **empty V2 tables** (`elo_ratings`, `features_team`,
-  `features_player`, `model_metrics`, `simulation_runs/results`, `analytics_reports`).
+  actual goals backfilled), `prediction_runs` (audit + inputs hash covering model version + inputs),
+  `provider_predictions` (raw external payload, unique fixture), `model_metrics` (league/season
+  scoped, unique on model_version+league+season+metric — migration `b5e8f2c47a19`), plus **empty V2
+  tables** (`elo_ratings`, `features_team`, `features_player`, `simulation_runs/results`,
+  `analytics_reports`).
 - `platform.py`: `users`, `favorites` (Phase 6), `sync_runs`.
 - IDs to know: **demo world** league `9001` "Demo Super League", teams `910x`, players `90xxx`,
   fixtures `9000xx` (upcoming `900029`–`900040` have provider-prediction JSONs). **Test world**
@@ -224,26 +238,28 @@ upsert helpers (natural keys = provider ids). `track_sync` audits every job.
 - `tests/integration/test_ingestion_roundtrip.py::ingest_everything` is the standard data loader for
   integration tests (leagues → teams → fixtures → standings → fixture 501 detail → players → injuries).
 - Unit tests cover parsing, coverage, rate limiting, cache (fakeredis), client retry/batching
-  (httpx MockTransport), demo client filters, and Poisson math (simplex, shrinkage, confidence).
+  (httpx MockTransport), demo client filters, Poisson math (both model versions, simplex,
+  shrinkage, Dixon-Coles), metric math (hand-computed) and the worker/retention/metrics services.
 - Ruff line length 120; `from __future__ import annotations` everywhere; type hints throughout.
 
-## 10. Known backlog (assessed 2026-10; highest value first)
+## 10. Current backlog (assessed 2026-10, after hardening pass)
 
-1. **Model-quality loop**: nothing writes `model_metrics` yet — a job computing accuracy/log-loss/
-   Brier from backfilled `actual_result` would close the loop (prereq for any V2 comparison).
-2. **Prediction payload gaps**: over/under 2.5, BTTS, and model confidence are computed but not
-   exposed/stored (recomputable from stored λ — no migration needed).
-3. **`refresh_league` efficiency**: regenerate only when the inputs hash changed; add retention
-   pruning for `prediction_runs`/`sync_runs`.
-4. **`TeamStrengthService` consistency bug**: finished-fixtures query lacks league/season filters
-   (mixes cup matches); `TeamFormService` shows the correct pattern.
-5. **N+1**: `/fixtures/{id}/lineups` does `db.get(Team)` per lineup.
-6. **Untested worker task**: `refresh_predictions` has no test.
-7. **Unused hook**: `useLeaguePredictions` exists but no UI consumes it — add an "upcoming with
-   predictions" card to the league page.
-8. Product: dashboard "model pick" card, compare entry points from team/player pages, frontend tests
-   (vitest/Playwright), `git init` + CI (pytest, ruff, tsc, build).
-9. Model V1.5: home/away-split features (data already stored), optional Dixon-Coles correction.
+The previously-listed items (model-quality loop, payload gaps, refresh efficiency, team-strength
+consistency scope, lineups N+1, worker-task test, league predictions UI, dashboard/compare product
+surfaces, frontend tests, V1.5 model refinements) are all **done** — see git history. What remains:
+
+1. **Default-model decision**: `poisson-v1.1` is implemented but not the default; flip
+   `DEFAULT_PREDICTION_MODEL_VERSION` once it beats `poisson-v1` on log-loss/Brier in
+   `model_metrics` over a meaningful sample of real backfilled predictions (demo data is too small
+   and not walk-forward clean to decide).
+2. **Walk-forward backtest harness**: features currently use whole-season aggregates; a
+   strictly-prior-per-fixture feature builder would enable clean V2 model comparisons.
+3. **Calibration metrics** (reliability bins) — the `model_metrics` metric column already
+   anticipates `calibration_*` values.
+4. **Playwright smoke over demo mode** (optional; vitest unit coverage exists).
+5. **Phase 6**: auth + favorites endpoints (schema ready).
+6. **V2**: Elo/LightGBM/ensembles behind `PredictionModel`, Monte Carlo simulation, scouting,
+   reports, personalized dashboard.
 
 ## 11. Style notes for new code
 

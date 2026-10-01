@@ -1,6 +1,21 @@
 # Analytics & prediction engine design (implemented Phase 4–5)
 
-This document is the analytics engine design (spec §22.5). **Status: implemented** — `backend/app/services/analytics/` ships the form, insight, rating, strength, comparison, and prediction services described below, behind versioned config in `analytics/config.py` (`player-score-v1`, `team-score-v1`, `comparison-thresholds-v1`, `insight-rules-v1`, `poisson-v1`). The V2 columns of the catalog remain unimplemented (schema-ready).
+This document is the analytics engine design (spec §22.5). **Status: implemented** — `backend/app/services/analytics/` ships the form, insight, rating, strength, comparison, prediction and track-record services described below, behind versioned config in `analytics/config.py`. Current version strings:
+
+| Version | Scope |
+|---|---|
+| `player-score-v1` | Composite player rating (7 components, position profiles, shrinkage) |
+| `team-score-v2` | Team strength (v2: consistency counts same-league-season fixtures only) |
+| `comparison-thresholds-v1` | Rule-table comparison verdicts |
+| `insight-rules-v1` / `trending-v1` | System insights / dashboard trending |
+| `form-windows-v1` | Rolling form windows |
+| `poisson-v1` | Goal model: overall rates, shrinkage, pure Poisson matrix (default served model) |
+| `poisson-v1.1` | Goal model: venue-split attack/defense rates + Dixon-Coles low-score correction (`DC_RHO`); optional, not default |
+| `prediction-features-v2` | Feature-snapshot version stored on `prediction_runs` (inputs include the split rates) |
+| `baseline-frequency-v1` | Naive reference model for the track record |
+| `model-metrics-v1` | Track-record scoring definitions (below) |
+
+The V2 columns of the catalog remain unimplemented (schema-ready).
 
 ## 1. Service catalog (spec §6)
 
@@ -55,3 +70,26 @@ Fixed rule set over form/aggregate tables (spec §9): win-streaks, rolling-ratin
 ## 5. Responsible presentation (binding for Phases 3–5 UI)
 
 Every prediction surface carries the fixed banner: *"Predictions are probabilistic estimates based on historical and current data. They are not guaranteed outcomes."* Rule-based outputs are never labelled "AI". Derived metrics (momentum etc.) are always labelled as derived, never attributed to the provider.
+
+## 6. Model track record (model-metrics-v1)
+
+Every stored prediction carries `actual_result` (backfilled by the worker when the fixture finishes).
+`ModelMetricsService.compute_league_metrics(league_id, season)` scores them:
+
+- **Leakage guard**: only predictions whose `generated_at` precedes the fixture kickoff are scored;
+  later-generated predictions are excluded (and counted). On-demand generation is likewise restricted
+  to not-started fixtures (`serve_fixture` refuses finished ones), so a prediction can never be built
+  from statistics that include its own match.
+- **Metrics**: accuracy (argmax of the stored 1X2 probabilities), multiclass log-loss (clipped at
+  `LOG_LOSS_CLIP = 1e-7`) and the multiclass Brier score (sum of squared errors over the three
+  outcomes, averaged over fixtures).
+- **Baseline** (`baseline-frequency-v1`): for each scored fixture, the league's historical
+  home/draw/away frequencies computed only from finished fixtures strictly before that kickoff,
+  Laplace-smoothed (`BASELINE_SMOOTHING_ALPHA = 1.0`). It is scored over exactly the same fixture set.
+- **Storage**: one `model_metrics` row per `(model_version, league_id, season, metric)` (upsert —
+  idempotent), with sample size and the scored window. The job runs daily in the worker
+  (`compute_model_metrics`) and ad hoc via `python -m scripts.sync metrics --league … --season …`.
+- **Presentation**: `GET /leagues/{id}/model-metrics` and the league page "Track record" tab show
+  model vs baseline with sample size; below `METRICS_LOW_SAMPLE_THRESHOLD = 30` scored predictions the
+  surface states the sample is indicative only. With zero scored predictions it shows an empty state,
+  never zeros.

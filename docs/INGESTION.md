@@ -62,7 +62,7 @@ Unknown/garbled values normalize to `NULL` (never 0), per the no-fabrication rul
 
 ## 5. Scheduled jobs (worker; spec §14)
 
-V1 jobs shipped as Celery beat tasks (`backend/app/workers/`): `sync_leagues`, `sync_teams`, `sync_fixtures`, `sync_standings`, `sync_live` (self-gating: exits immediately when no fixture `is_live`). Target competitions come from `TARGET_LEAGUE_IDS` + `TARGET_SEASON` env (demo default: league 9001/2026). Jobs `update_player_form` / `update_team_form` arrive with the Phase 4 analytics services they depend on; V2 jobs (`sync_players` bulk, injuries, features, Elo, ensemble predictions, simulations) are deferred by design (spec §3/§14.2).
+Shipped Celery beat tasks (`backend/app/workers/`): `sync_leagues`, `sync_teams`, `sync_fixtures`, `sync_standings`, `sync_live` (self-gating: exits immediately when no fixture `is_live`), `refresh_predictions` (hourly: Poisson regeneration for not-started fixtures — skipping unchanged-inputs hashes — plus the provider external-signal sweep and `actual_result` backfill), `compute_model_metrics` (daily track-record scoring) and `prune_retention` (daily audit-table pruning; see `PREDICTION_RUNS_RETENTION_DAYS` / `SYNC_RUNS_RETENTION_DAYS`). Target competitions come from `TARGET_LEAGUE_IDS` + `TARGET_SEASON` env (demo default: league 9001/2026). The same jobs are available ad hoc via `python -m scripts.sync` (`leagues`, `teams`, `fixtures`, `standings`, `fixture`, `predictions`, `metrics`, `live`). V2 jobs (features, Elo, ensemble predictions, simulations) are deferred by design (spec §3/§14.2).
 
 ## 6. Demo mode
 
