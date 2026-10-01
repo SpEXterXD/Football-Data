@@ -1,0 +1,25 @@
+[
+  {
+    "teams": {
+      "home": {"id": 102, "name": "Beta United", "logo": null, "last_5_matches": {"form": "LW", "att": "70%", "def": "55%", "goals": {"for": {"total": 4, "average": "2.0"}, "against": {"total": 3, "average": "1.5"}}}},
+      "away": {"id": 104, "name": "Delta SC", "logo": null, "last_5_matches": {"form": "DL", "att": "40%", "def": "45%", "goals": {"for": {"total": 1, "average": "0.5"}, "against": {"total": 3, "average": "1.5"}}}}
+    },
+    "comparison": {
+      "total": {"home": "62%", "away": "38%"},
+      "form": {"home": "65%", "away": "35%"},
+      "att": {"home": "60%", "away": "40%"},
+      "def": {"home": "58%", "away": "42%"},
+      "poisson_distribution": {"home": "60%", "away": "40%"},
+      "h2h": {"home": "50%", "away": "50%"},
+      "goals": {"home": "61%", "away": "39%"},
+      "raw": {"home": 1.9, "away": 1.0}
+    },
+    "predictions": {
+      "winner": {"id": 102, "name": "Beta United", "comment": "Win or draw"},
+      "win_or_draw": true,
+      "advice": "Double chance : Beta United or draw",
+      "percent": {"home": "58%", "draw": "24%", "away": "18%"}
+    },
+    "h2h": []
+  }
+]

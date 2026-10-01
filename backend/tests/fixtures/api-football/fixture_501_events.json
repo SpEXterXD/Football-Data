@@ -1,0 +1,7 @@
+[
+  {"time": {"elapsed": 23, "extra": null}, "team": {"id": 101, "name": "Alpha FC", "logo": null}, "player": {"id": 202, "name": "Rex Striker"}, "assist": {"id": null, "name": null}, "type": "Goal", "detail": "Normal Goal", "comments": null},
+  {"time": {"elapsed": 41, "extra": null}, "team": {"id": 102, "name": "Beta United", "logo": null}, "player": {"id": 203, "name": "Bruno Wall"}, "assist": {"id": null, "name": null}, "type": "Card", "detail": "Yellow Card", "comments": "Tactical foul"},
+  {"time": {"elapsed": 55, "extra": null}, "team": {"id": 102, "name": "Beta United", "logo": null}, "player": {"id": 204, "name": "Dara Wing"}, "assist": {"id": 203, "name": "Bruno Wall"}, "type": "Goal", "detail": "Normal Goal", "comments": null},
+  {"time": {"elapsed": 78, "extra": null}, "team": {"id": 101, "name": "Alpha FC", "logo": null}, "player": {"id": 202, "name": "Rex Striker"}, "assist": {"id": null, "name": null}, "type": "Goal", "detail": "Penalty", "comments": null},
+  {"time": {"elapsed": 80, "extra": null}, "team": {"id": 102, "name": "Beta United", "logo": null}, "player": {"id": 204, "name": "Dara Wing"}, "assist": {"id": 203, "name": "Bruno Wall"}, "type": "subst", "detail": "Substitution 80", "comments": null}
+]

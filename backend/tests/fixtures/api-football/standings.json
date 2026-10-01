@@ -1,0 +1,20 @@
+[
+  {
+    "league": {
+    "id": 42,
+    "name": "Test League",
+    "country": "Testland",
+    "logo": null,
+    "flag": null,
+    "season": 2025,
+    "standings": [
+      [
+        {"rank": 1, "team": {"id": 101, "name": "Alpha FC", "logo": null}, "all": {"played": 1, "win": 1, "draw": 0, "lose": 0, "goals": {"for": 2, "against": 1}}, "home": {"played": 1, "win": 1, "draw": 0, "lose": 0, "goals": {"for": 2, "against": 1}}, "away": {"played": 0, "win": 0, "draw": 0, "lose": 0, "goals": {"for": 0, "against": 0}}, "goals_diff": 1, "points": 3, "form": "W", "description": null, "status": null, "group": null, "update": "2025-08-11T00:00:00+00:00"},
+        {"rank": 2, "team": {"id": 102, "name": "Beta United", "logo": null}, "all": {"played": 2, "win": 1, "draw": 0, "lose": 1, "goals": {"for": 4, "against": 3}}, "home": {"played": 1, "win": 1, "draw": 0, "lose": 0, "goals": {"for": 3, "against": 1}}, "away": {"played": 1, "win": 0, "draw": 0, "lose": 1, "goals": {"for": 1, "against": 2}}, "goals_diff": 1, "points": 3, "form": "LW", "description": null, "status": null, "group": null, "update": "2025-08-11T00:00:00+00:00"},
+        {"rank": 3, "team": {"id": 103, "name": "Gamma City", "logo": null}, "all": {"played": 1, "win": 0, "draw": 1, "lose": 0, "goals": {"for": 0, "against": 0}}, "home": {"played": 1, "win": 0, "draw": 1, "lose": 0, "goals": {"for": 0, "against": 0}}, "away": {"played": 0, "win": 0, "draw": 0, "lose": 0, "goals": {"for": 0, "against": 0}}, "goals_diff": 0, "points": 1, "form": "D", "description": null, "status": null, "group": null, "update": "2025-08-11T00:00:00+00:00"},
+        {"rank": 4, "team": {"id": 104, "name": "Delta SC", "logo": null}, "all": {"played": 2, "win": 0, "draw": 1, "lose": 1, "goals": {"for": 1, "against": 3}}, "home": {"played": 0, "win": 0, "draw": 0, "lose": 0, "goals": {"for": 0, "against": 0}}, "away": {"played": 2, "win": 0, "draw": 1, "lose": 1, "goals": {"for": 1, "against": 3}}, "goals_diff": -2, "points": 1, "form": "DL", "description": "Relegation", "status": null, "group": null, "update": "2025-08-11T00:00:00+00:00"}
+      ]
+    ]
+  }
+}
+]

@@ -1,0 +1,4 @@
+[
+  {"team": {"id": 101, "name": "Alpha FC", "logo": null}, "statistics": [{"type": "Ball Possession", "value": "58%"}, {"type": "Expected Goals", "value": "2.14"}, {"type": "Total Shots", "value": "14"}, {"type": "Shots on Goal", "value": "6"}, {"type": "Corner Kicks", "value": "7"}, {"type": "Fouls", "value": "9"}]},
+  {"team": {"id": 102, "name": "Beta United", "logo": null}, "statistics": [{"type": "Ball Possession", "value": "42%"}, {"type": "Expected Goals", "value": "1.05"}, {"type": "Total Shots", "value": "9"}, {"type": "Shots on Goal", "value": "3"}, {"type": "Corner Kicks", "value": "4"}, {"type": "Fouls", "value": "12"}]}
+]

@@ -1,0 +1,326 @@
+"""PredictionService (Phase 5): Poisson goal model over our own data.
+
+Features come exclusively from stored fixtures (never the provider's
+prediction endpoint); every generation writes an audited `predictions` row
+(unique per fixture+model_version) and a `prediction_runs` audit record.
+Finished fixtures backfill `actual_result` so V2 backtesting has ground truth.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+from sqlalchemy.orm import Session
+
+from app.db.base import utcnow
+from app.db.models import Fixture, Prediction, PredictionRun, ProviderPrediction, Team, TeamSeasonStatistic
+from app.services.analytics.config import (
+    PREDICTION_BANNER,
+    PREDICTION_MODEL_VERSION,
+    PROVIDER_PREDICTION_LABEL,
+)
+from app.services.analytics.models import ModelFeatures, PredictionModel
+from app.services.analytics.models.poisson import PoissonGoalModel
+
+FINISHED_STATUSES = ("FT", "AET", "PEN")
+
+
+class PredictionNotPossible(Exception):
+    """Raised when the stored data cannot support a prediction yet."""
+
+
+class PredictionService:
+    def __init__(self, db: Session, model: PredictionModel | None = None) -> None:
+        self.db = db
+        self.model = model or PoissonGoalModel()
+
+    # ------------------------------------------------------------- features
+
+    def _league_goal_averages(self, league_id: int, season: int) -> tuple[float, float, int]:
+        fixtures = (
+            self.db.query(Fixture)
+            .filter(
+                Fixture.league_id == league_id,
+                Fixture.season == season,
+                Fixture.status_short.in_(FINISHED_STATUSES),
+                Fixture.home_goals.isnot(None),
+                Fixture.away_goals.isnot(None),
+            )
+            .all()
+        )
+        if not fixtures:
+            raise PredictionNotPossible(
+                "No finished matches in this league-season yet — the model has no baseline."
+            )
+        home_goals = sum(f.home_goals for f in fixtures)
+        away_goals = sum(f.away_goals for f in fixtures)
+        return (
+            round(home_goals / len(fixtures), 3),
+            round(away_goals / len(fixtures), 3),
+            len(fixtures),
+        )
+
+    def _team_rates(self, team_id: int, league_id: int, season: int) -> tuple[float, float, int]:
+        """(attack ratio, defense ratio, matches) vs the per-team league average."""
+        row = (
+            self.db.query(TeamSeasonStatistic)
+            .filter(
+                TeamSeasonStatistic.team_id == team_id,
+                TeamSeasonStatistic.league_id == league_id,
+                TeamSeasonStatistic.season == season,
+            )
+            .one_or_none()
+        )
+        if row is None or not row.played:
+            return 1.0, 1.0, 0
+        return float(row.goals_for or 0) / row.played, float(row.goals_against or 0) / row.played, row.played
+
+    def _features(self, fixture: Fixture) -> tuple[ModelFeatures, dict]:
+        league_id, season = fixture.league_id, fixture.season
+        if league_id is None or season is None:
+            raise PredictionNotPossible("Fixture is missing league/season context.")
+        home_id, away_id = fixture.home_team_id, fixture.away_team_id
+        if home_id is None or away_id is None:
+            raise PredictionNotPossible("Fixture teams are not known yet.")
+
+        league_home_avg, league_away_avg, league_matches = self._league_goal_averages(league_id, season)
+        league_per_team = (league_home_avg + league_away_avg) / 2
+
+        home_gf, home_ga, home_n = self._team_rates(home_id, league_id, season)
+        away_gf, away_ga, away_n = self._team_rates(away_id, league_id, season)
+
+        def ratio(rate: float) -> float:
+            return round(rate / league_per_team, 3) if league_per_team > 0 else 1.0
+
+        features = ModelFeatures(
+            home_team_id=home_id,
+            away_team_id=away_id,
+            home_attack=ratio(home_gf),
+            home_defense=ratio(home_ga),
+            away_attack=ratio(away_gf),
+            away_defense=ratio(away_ga),
+            league_home_avg=league_home_avg,
+            league_away_avg=league_away_avg,
+            home_matches=home_n,
+            away_matches=away_n,
+        )
+        def _team_inputs(gf: float, ga: float, matches: int) -> dict:
+            return {
+                "goals_for_per_game": round(gf, 3),
+                "goals_against_per_game": round(ga, 3),
+                "matches": matches,
+            }
+
+        inputs = {
+            "league_home_avg": league_home_avg,
+            "league_away_avg": league_away_avg,
+            "league_matches": league_matches,
+            "home_team": _team_inputs(home_gf, home_ga, home_n),
+            "away_team": _team_inputs(away_gf, away_ga, away_n),
+        }
+        return features, inputs
+
+    # ------------------------------------------------------------ generation
+
+    def predict_fixture(self, fixture_id: int, run_type: str = "on_demand") -> dict:
+        fixture = self.db.get(Fixture, fixture_id)
+        if fixture is None:
+            raise LookupError(f"Fixture {fixture_id} not found")
+        if fixture.status_short not in ("NS",):
+            raise PredictionNotPossible(
+                f"Predictions are generated for not-started fixtures only "
+                f"(fixture {fixture_id} is {fixture.status_short})."
+            )
+
+        run = PredictionRun(
+            model_version=self.model.version,
+            feature_version=PREDICTION_MODEL_VERSION,
+            run_type=run_type,
+            params={"fixture_id": fixture_id},
+            status="running",
+        )
+        self.db.add(run)
+        try:
+            features, inputs = self._features(fixture)
+            prediction = self.model.predict(features)
+            row = self._upsert_prediction(fixture, prediction)
+            run.params = {
+                **run.params,
+                "inputs": inputs,
+                "inputs_hash": hashlib.sha256(
+                    json.dumps(inputs, sort_keys=True).encode()
+                ).hexdigest()[:16],
+            }
+            run.fixtures_count = 1
+            run.status = "completed"
+            run.finished_at = utcnow()
+            self.db.commit()
+        except Exception as exc:
+            self.db.rollback()
+            run.status = "failed"
+            run.error = str(exc)
+            run.finished_at = utcnow()
+            self.db.add(run)
+            self.db.commit()
+            raise
+
+        return self._payload(fixture, row, inputs)
+
+    def refresh_league(self, league_id: int, season: int, limit: int | None = None) -> dict:
+        """Generate predictions for every not-started fixture in the league-season."""
+        query = (
+            self.db.query(Fixture)
+            .filter(
+                Fixture.league_id == league_id,
+                Fixture.season == season,
+                Fixture.status_short == "NS",
+            )
+            .order_by(Fixture.date_utc.asc())
+        )
+        if limit:
+            query = query.limit(limit)
+        fixtures = query.all()
+
+        generated = skipped = 0
+        errors: list[str] = []
+        for fixture in fixtures:
+            try:
+                self.predict_fixture(fixture.id, run_type="scheduled")
+                generated += 1
+            except PredictionNotPossible as exc:
+                skipped += 1
+                errors.append(f"fixture {fixture.id}: {exc}")
+        return {"league_id": league_id, "season": season, "generated": generated, "skipped": skipped, "errors": errors}
+
+    def _upsert_prediction(self, fixture: Fixture, prediction) -> Prediction:
+        row = (
+            self.db.query(Prediction)
+            .filter(Prediction.fixture_id == fixture.id, Prediction.model_version == self.model.version)
+            .one_or_none()
+        )
+        if row is None:
+            row = Prediction(fixture_id=fixture.id, model_version=self.model.version)
+            self.db.add(row)
+        row.home_probability = prediction.home_probability
+        row.draw_probability = prediction.draw_probability
+        row.away_probability = prediction.away_probability
+        row.expected_home_goals = prediction.expected_home_goals
+        row.expected_away_goals = prediction.expected_away_goals
+        row.predicted_home_goals = prediction.predicted_home_goals
+        row.predicted_away_goals = prediction.predicted_away_goals
+        row.predicted_score = f"{prediction.predicted_home_goals}-{prediction.predicted_away_goals}"
+        row.generated_at = utcnow()
+        self.db.flush()
+        return row
+
+    # -------------------------------------------------------------- backfill
+
+    def backfill_results(self) -> int:
+        """Fill actual_result for finished fixtures that have a stored prediction."""
+        rows = (
+            self.db.query(Prediction, Fixture)
+            .join(Fixture, Prediction.fixture_id == Fixture.id)
+            .filter(
+                Prediction.model_version == self.model.version,
+                Prediction.actual_result.is_(None),
+                Fixture.status_short.in_(FINISHED_STATUSES),
+                Fixture.home_goals.isnot(None),
+                Fixture.away_goals.isnot(None),
+            )
+            .all()
+        )
+        count = 0
+        for prediction, fixture in rows:
+            if fixture.home_goals > fixture.away_goals:
+                outcome = "home"
+            elif fixture.away_goals > fixture.home_goals:
+                outcome = "away"
+            else:
+                outcome = "draw"
+            prediction.actual_result = outcome
+            prediction.actual_home_goals = fixture.home_goals
+            prediction.actual_away_goals = fixture.away_goals
+            count += 1
+        if count:
+            self.db.commit()
+        return count
+
+    # ------------------------------------------------------------------ read
+
+    def get_stored(self, fixture_id: int) -> Prediction | None:
+        return (
+            self.db.query(Prediction)
+            .filter(Prediction.fixture_id == fixture_id, Prediction.model_version == self.model.version)
+            .one_or_none()
+        )
+
+    def serve_fixture(self, fixture_id: int) -> dict:
+        """Stored prediction; generates on demand for not-started fixtures."""
+        row = self.get_stored(fixture_id)
+        if row is None:
+            return self.predict_fixture(fixture_id)
+        fixture = self.db.get(Fixture, fixture_id)
+        return self._payload(fixture, row, inputs={})
+
+    def external_signal(self, fixture_id: int) -> dict | None:
+        """Normalized provider prediction — the labelled "External signal" card.
+
+        Read from `provider_predictions` (worker-synced); never merged with our
+        probabilities and never fetched at request time.
+        """
+        row = (
+            self.db.query(ProviderPrediction)
+            .filter(ProviderPrediction.fixture_id == fixture_id)
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        payload = row.payload or {}
+        predictions = payload.get("predictions") or {}
+
+        def _pct(value):
+            if isinstance(value, str) and value.strip().endswith("%"):
+                try:
+                    return float(value.strip().rstrip("%")) / 100.0
+                except ValueError:
+                    return None
+            return value
+
+        percent = predictions.get("percent") or payload.get("percent")
+        probabilities = (
+            {k: _pct(v) for k, v in percent.items()} if isinstance(percent, dict) and percent else None
+        )
+        return {
+            "provider": "API-Football",
+            "label": PROVIDER_PREDICTION_LABEL,
+            "advice": predictions.get("advice"),
+            "probabilities": probabilities,
+            "expected_goals": payload.get("expected_goals") or predictions.get("expected_goals"),
+            "most_likely_score": payload.get("most_likely_score") or predictions.get("most_likely_score"),
+            "fetched_at": row.fetched_at.isoformat() if row.fetched_at else None,
+            "raw": payload,
+        }
+
+    def _payload(self, fixture: Fixture, row: Prediction, inputs: dict) -> dict:
+        home = self.db.get(Team, fixture.home_team_id) if fixture.home_team_id else None
+        away = self.db.get(Team, fixture.away_team_id) if fixture.away_team_id else None
+        return {
+            "model_version": self.model.version,
+            "fixture_id": fixture.id,
+            "home_team": {"id": home.id, "name": home.name} if home else None,
+            "away_team": {"id": away.id, "name": away.name} if away else None,
+            "probabilities": {
+                "home": float(row.home_probability) if row.home_probability is not None else None,
+                "draw": float(row.draw_probability) if row.draw_probability is not None else None,
+                "away": float(row.away_probability) if row.away_probability is not None else None,
+            },
+            "expected_goals": {
+                "home": float(row.expected_home_goals) if row.expected_home_goals is not None else None,
+                "away": float(row.expected_away_goals) if row.expected_away_goals is not None else None,
+            },
+            "predicted_score": row.predicted_score,
+            "actual_result": row.actual_result,
+            "inputs": inputs,
+            "banner": PREDICTION_BANNER,
+        }

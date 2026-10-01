@@ -1,0 +1,6 @@
+[
+  {"team": {"id": 101, "name": "Alpha FC", "code": "ALP", "country": "Testland", "founded": 1901, "national": false, "logo": null}, "venue": {"id": 301, "name": "Alpha Park", "address": "1 Alpha Way", "city": "Alphaville", "country": "Testland", "capacity": 30000, "surface": "grass", "image": null}},
+  {"team": {"id": 102, "name": "Beta United", "code": "BET", "country": "Testland", "founded": 1902, "national": false, "logo": null}, "venue": {"id": 302, "name": "Beta Bowl", "address": "2 Beta Road", "city": "Betastadt", "country": "Testland", "capacity": 25000, "surface": "grass", "image": null}},
+  {"team": {"id": 103, "name": "Gamma City", "code": "GAM", "country": "Testland", "founded": 1903, "national": false, "logo": null}, "venue": {"id": 303, "name": "Gamma Grounds", "address": "3 Gamma Ln", "city": "Gammaville", "country": "Testland", "capacity": 20000, "surface": "grass", "image": null}},
+  {"team": {"id": 104, "name": "Delta SC", "code": "DEL", "country": "Testland", "founded": 1904, "national": false, "logo": null}, "venue": {"id": 304, "name": "Delta Dome", "address": "4 Delta St", "city": "Deltatown", "country": "Testland", "capacity": 18000, "surface": "grass", "image": null}}
+]

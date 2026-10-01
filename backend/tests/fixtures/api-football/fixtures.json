@@ -1,0 +1,554 @@
+[
+ {
+  "fixture": {
+   "id": 501,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-10T14:00:00+00:00",
+   "timestamp": 1754834400,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 301,
+    "name": "Alpha Park",
+    "city": "Alphaville"
+   },
+   "status": {
+    "long": "Match Finished",
+    "short": "FT",
+    "elapsed": 90,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 1"
+  },
+  "teams": {
+   "home": {
+    "id": 101,
+    "name": "Alpha FC",
+    "logo": null,
+    "winner": true
+   },
+   "away": {
+    "id": 102,
+    "name": "Beta United",
+    "logo": null,
+    "winner": false
+   }
+  },
+  "goals": {
+   "home": 2,
+   "away": 1
+  },
+  "score": {
+   "halftime": {
+    "home": 1,
+    "away": 0
+   },
+   "fulltime": {
+    "home": 2,
+    "away": 1
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 502,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-10T16:00:00+00:00",
+   "timestamp": 1754841600,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 303,
+    "name": "Gamma Grounds",
+    "city": "Gammaville"
+   },
+   "status": {
+    "long": "Match Finished",
+    "short": "FT",
+    "elapsed": 90,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 1"
+  },
+  "teams": {
+   "home": {
+    "id": 103,
+    "name": "Gamma City",
+    "logo": null,
+    "winner": null
+   },
+   "away": {
+    "id": 104,
+    "name": "Delta SC",
+    "logo": null,
+    "winner": null
+   }
+  },
+  "goals": {
+   "home": 0,
+   "away": 0
+  },
+  "score": {
+   "halftime": {
+    "home": 0,
+    "away": 0
+   },
+   "fulltime": {
+    "home": 0,
+    "away": 0
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 503,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-17T14:00:00+00:00",
+   "timestamp": 1755439200,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 301,
+    "name": "Alpha Park",
+    "city": "Alphaville"
+   },
+   "status": {
+    "long": "First Half",
+    "short": "1H",
+    "elapsed": 15,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 2"
+  },
+  "teams": {
+   "home": {
+    "id": 101,
+    "name": "Alpha FC",
+    "logo": null,
+    "winner": null
+   },
+   "away": {
+    "id": 103,
+    "name": "Gamma City",
+    "logo": null,
+    "winner": null
+   }
+  },
+  "goals": {
+   "home": 0,
+   "away": 0
+  },
+  "score": {
+   "halftime": {
+    "home": null,
+    "away": null
+   },
+   "fulltime": {
+    "home": null,
+    "away": null
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 504,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-24T14:00:00+00:00",
+   "timestamp": 1756044000,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 302,
+    "name": "Beta Bowl",
+    "city": "Betastadt"
+   },
+   "status": {
+    "long": "Not Started",
+    "short": "NS",
+    "elapsed": null,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 3"
+  },
+  "teams": {
+   "home": {
+    "id": 102,
+    "name": "Beta United",
+    "logo": null,
+    "winner": null
+   },
+   "away": {
+    "id": 104,
+    "name": "Delta SC",
+    "logo": null,
+    "winner": null
+   }
+  },
+  "goals": {
+   "home": null,
+   "away": null
+  },
+  "score": {
+   "halftime": {
+    "home": null,
+    "away": null
+   },
+   "fulltime": {
+    "home": null,
+    "away": null
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 505,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-10T18:00:00+00:00",
+   "timestamp": 1754848800,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 302,
+    "name": "Beta Bowl",
+    "city": "Betastadt"
+   },
+   "status": {
+    "long": "Match Finished",
+    "short": "FT",
+    "elapsed": 90,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 1"
+  },
+  "teams": {
+   "home": {
+    "id": 102,
+    "name": "Beta United",
+    "logo": null,
+    "winner": true
+   },
+   "away": {
+    "id": 104,
+    "name": "Delta SC",
+    "logo": null,
+    "winner": false
+   }
+  },
+  "goals": {
+   "home": 3,
+   "away": 1
+  },
+  "score": {
+   "halftime": {
+    "home": 2,
+    "away": 0
+   },
+   "fulltime": {
+    "home": 3,
+    "away": 1
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 506,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-08-24T16:00:00+00:00",
+   "timestamp": 1756051200,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 303,
+    "name": "Gamma Grounds",
+    "city": "Gammaville"
+   },
+   "status": {
+    "long": "Not Started",
+    "short": "NS",
+    "elapsed": null,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 3"
+  },
+  "teams": {
+   "home": {
+    "id": 103,
+    "name": "Gamma City",
+    "logo": null,
+    "winner": null
+   },
+   "away": {
+    "id": 101,
+    "name": "Alpha FC",
+    "logo": null,
+    "winner": null
+   }
+  },
+  "goals": {
+   "home": null,
+   "away": null
+  },
+  "score": {
+   "halftime": {
+    "home": null,
+    "away": null
+   },
+   "fulltime": {
+    "home": null,
+    "away": null
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 507,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-09-01T14:00:00+00:00",
+   "timestamp": 1756725600,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 301,
+    "name": "Alpha Park",
+    "city": "Alphaville"
+   },
+   "status": {
+    "long": "Match Finished",
+    "short": "FT",
+    "elapsed": 90,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 4"
+  },
+  "teams": {
+   "home": {
+    "id": 101,
+    "name": "Alpha FC",
+    "logo": null,
+    "winner": true
+   },
+   "away": {
+    "id": 103,
+    "name": "Gamma City",
+    "logo": null,
+    "winner": false
+   }
+  },
+  "goals": {
+   "home": 2,
+   "away": 0
+  },
+  "score": {
+   "halftime": {
+    "home": 1,
+    "away": 0
+   },
+   "fulltime": {
+    "home": 2,
+    "away": 0
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "fixture": {
+   "id": 508,
+   "referee": "R. Test",
+   "timezone": "UTC",
+   "date": "2025-09-08T14:00:00+00:00",
+   "timestamp": 1757330400,
+   "periods": {
+    "first": null,
+    "second": null
+   },
+   "venue": {
+    "id": 304,
+    "name": "Delta Dome",
+    "city": "Deltatown"
+   },
+   "status": {
+    "long": "Match Finished",
+    "short": "FT",
+    "elapsed": 90,
+    "extra": null
+   }
+  },
+  "league": {
+   "id": 42,
+   "name": "Test League",
+   "country": "Testland",
+   "logo": null,
+   "flag": null,
+   "season": 2025,
+   "round": "Regular Season - 5"
+  },
+  "teams": {
+   "home": {
+    "id": 104,
+    "name": "Delta SC",
+    "logo": null,
+    "winner": false
+   },
+   "away": {
+    "id": 101,
+    "name": "Alpha FC",
+    "logo": null,
+    "winner": true
+   }
+  },
+  "goals": {
+   "home": 0,
+   "away": 1
+  },
+  "score": {
+   "halftime": {
+    "home": 0,
+    "away": 0
+   },
+   "fulltime": {
+    "home": 0,
+    "away": 1
+   },
+   "extratime": {
+    "home": null,
+    "away": null
+   },
+   "penalty": {
+    "home": null,
+    "away": null
+   }
+  }
+ }
+]
