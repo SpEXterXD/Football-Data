@@ -82,7 +82,10 @@ def get_league_predictions(
 
     from app.api.v1.fixtures import serialize_fixture
     from app.db.models import Fixture, Prediction
-    from app.services.analytics.config import PREDICTION_BANNER, PREDICTION_MODEL_VERSION
+    from app.services.analytics.config import (
+        DEFAULT_PREDICTION_MODEL_VERSION,
+        PREDICTION_BANNER,
+    )
 
     if db.get(League, league_id) is None:
         raise HTTPException(status_code=404, detail="League not found")
@@ -92,7 +95,7 @@ def get_league_predictions(
             Prediction,
             and_(
                 Prediction.fixture_id == Fixture.id,
-                Prediction.model_version == PREDICTION_MODEL_VERSION,
+                Prediction.model_version == DEFAULT_PREDICTION_MODEL_VERSION,
             ),
         )
         .filter(

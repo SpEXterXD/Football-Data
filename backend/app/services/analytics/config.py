@@ -167,8 +167,20 @@ PREDICTION_BANNER = (
     "They are not guaranteed outcomes."
 )
 PREDICTION_MODEL_VERSION = "poisson-v1"
+# The served default is a config choice; poisson-v1.1 (home/away splits +
+# Dixon-Coles) must prove itself on the track record before becoming default.
+DEFAULT_PREDICTION_MODEL_VERSION = "poisson-v1"
+# Feature-snapshot version stored on prediction_runs (v2 = inputs include
+# home/away split rates alongside overall rates).
+PREDICTION_FEATURES_VERSION = "prediction-features-v2"
 POISSON_MAX_GOALS = 10  # score matrix size (0..10 goals per side)
 POISSON_SHRINKAGE_MATCHES = 5.0  # pseudo-matches pulling team rates toward league mean
 CONFIDENCE_HIGH_MATCHES = 12  # min matches per team for "high" confidence
 CONFIDENCE_MEDIUM_MATCHES = 6
+# poisson-v1.1: use a team's home/away split rate only when the split has at
+# least this many matches; below it falls back to the overall rate.
+POISSON_SPLIT_MIN_MATCHES = 2
+# Dixon-Coles low-score correction rho (poisson-v1.1). 0 disables the correction.
+# Classic parameterization: tau(0,0)=1-λμρ, tau(0,1)=1+λρ, tau(1,0)=1+μρ, tau(1,1)=1-ρ.
+DC_RHO = -0.05
 PROVIDER_PREDICTION_LABEL = "External signal — API-Football"

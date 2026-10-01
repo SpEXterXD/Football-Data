@@ -13,7 +13,12 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class ModelFeatures:
-    """Inputs for one fixture, league-normalized by the caller (PredictionService)."""
+    """Inputs for one fixture, league-normalized by the caller (PredictionService).
+
+    The home/away split rates are optional: poisson-v1 ignores them, poisson-v1.1
+    prefers them (with its own sample thresholds) and falls back to the overall
+    rates when a split lacks sample.
+    """
 
     home_team_id: int
     away_team_id: int
@@ -25,6 +30,13 @@ class ModelFeatures:
     league_away_avg: float = 1.10
     home_matches: int = 0  # sample behind the home team's rates (confidence + audit)
     away_matches: int = 0
+    # home team's home-split rates, away team's away-split rates (None = no sample)
+    home_attack_home: float | None = None
+    home_defense_home: float | None = None
+    home_home_matches: int = 0
+    away_attack_away: float | None = None
+    away_defense_away: float | None = None
+    away_away_matches: int = 0
 
 
 @dataclass(frozen=True)

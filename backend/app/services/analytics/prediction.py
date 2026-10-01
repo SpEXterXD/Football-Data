@@ -17,11 +17,11 @@ from app.db.base import utcnow
 from app.db.models import Fixture, Prediction, PredictionRun, ProviderPrediction, Team, TeamSeasonStatistic
 from app.services.analytics.config import (
     PREDICTION_BANNER,
-    PREDICTION_MODEL_VERSION,
+    PREDICTION_FEATURES_VERSION,
     PROVIDER_PREDICTION_LABEL,
 )
-from app.services.analytics.models import ModelFeatures, PredictionModel
-from app.services.analytics.models.poisson import PoissonGoalModel, derive_markets
+from app.services.analytics.models import ModelFeatures, PredictionModel, make_prediction_model
+from app.services.analytics.models.poisson import derive_markets
 
 FINISHED_STATUSES = ("FT", "AET", "PEN")
 
@@ -33,7 +33,7 @@ class PredictionNotPossible(Exception):
 class PredictionService:
     def __init__(self, db: Session, model: PredictionModel | None = None) -> None:
         self.db = db
-        self.model = model or PoissonGoalModel()
+        self.model = model or make_prediction_model()
 
     # ------------------------------------------------------------- features
 
@@ -63,7 +63,31 @@ class PredictionService:
 
     def _team_rates(self, team_id: int, league_id: int, season: int) -> tuple[float, float, int]:
         """(attack ratio, defense ratio, matches) vs the per-team league average."""
-        row = (
+        row = self._team_season_row(team_id, league_id, season)
+        if row is None or not row.played:
+            return 1.0, 1.0, 0
+        return float(row.goals_for or 0) / row.played, float(row.goals_against or 0) / row.played, row.played
+
+    def _team_split_rates(
+        self, team_id: int, league_id: int, season: int, venue: str
+    ) -> tuple[float | None, float | None, int]:
+        """(attack rate, defense rate, matches) for the team's home or away split.
+
+        None rates mean the split has no sample — the model falls back to overall.
+        """
+        row = self._team_season_row(team_id, league_id, season)
+        if row is None:
+            return None, None, 0
+        if venue == "home":
+            played, gf, ga = row.home_played, row.home_goals_for, row.home_goals_against
+        else:
+            played, gf, ga = row.away_played, row.away_goals_for, row.away_goals_against
+        if not played:
+            return None, None, 0
+        return float(gf or 0) / played, float(ga or 0) / played, played
+
+    def _team_season_row(self, team_id: int, league_id: int, season: int) -> TeamSeasonStatistic | None:
+        return (
             self.db.query(TeamSeasonStatistic)
             .filter(
                 TeamSeasonStatistic.team_id == team_id,
@@ -72,9 +96,6 @@ class PredictionService:
             )
             .one_or_none()
         )
-        if row is None or not row.played:
-            return 1.0, 1.0, 0
-        return float(row.goals_for or 0) / row.played, float(row.goals_against or 0) / row.played, row.played
 
     def _features(self, fixture: Fixture) -> tuple[ModelFeatures, dict]:
         league_id, season = fixture.league_id, fixture.season
@@ -89,9 +110,14 @@ class PredictionService:
 
         home_gf, home_ga, home_n = self._team_rates(home_id, league_id, season)
         away_gf, away_ga, away_n = self._team_rates(away_id, league_id, season)
+        home_gf_h, home_ga_h, home_home_n = self._team_split_rates(home_id, league_id, season, "home")
+        away_gf_a, away_ga_a, away_away_n = self._team_split_rates(away_id, league_id, season, "away")
 
         def ratio(rate: float) -> float:
             return round(rate / league_per_team, 3) if league_per_team > 0 else 1.0
+
+        def ratio_opt(rate: float | None) -> float | None:
+            return round(rate / league_per_team, 3) if rate is not None and league_per_team > 0 else None
 
         features = ModelFeatures(
             home_team_id=home_id,
@@ -104,11 +130,24 @@ class PredictionService:
             league_away_avg=league_away_avg,
             home_matches=home_n,
             away_matches=away_n,
+            home_attack_home=ratio_opt(home_gf_h),
+            home_defense_home=ratio_opt(home_ga_h),
+            home_home_matches=home_home_n,
+            away_attack_away=ratio_opt(away_gf_a),
+            away_defense_away=ratio_opt(away_ga_a),
+            away_away_matches=away_away_n,
         )
         def _team_inputs(gf: float, ga: float, matches: int) -> dict:
             return {
                 "goals_for_per_game": round(gf, 3),
                 "goals_against_per_game": round(ga, 3),
+                "matches": matches,
+            }
+
+        def _split_inputs(gf: float | None, ga: float | None, matches: int) -> dict:
+            return {
+                "goals_for_per_game": round(gf, 3) if gf is not None else None,
+                "goals_against_per_game": round(ga, 3) if ga is not None else None,
                 "matches": matches,
             }
 
@@ -118,6 +157,8 @@ class PredictionService:
             "league_matches": league_matches,
             "home_team": _team_inputs(home_gf, home_ga, home_n),
             "away_team": _team_inputs(away_gf, away_ga, away_n),
+            "home_team_home_split": _split_inputs(home_gf_h, home_ga_h, home_home_n),
+            "away_team_away_split": _split_inputs(away_gf_a, away_ga_a, away_away_n),
         }
         return features, inputs
 
@@ -174,7 +215,7 @@ class PredictionService:
     def _generate(self, fixture: Fixture, features: ModelFeatures, inputs: dict, run_type: str) -> dict:
         run = PredictionRun(
             model_version=self.model.version,
-            feature_version=PREDICTION_MODEL_VERSION,
+            feature_version=PREDICTION_FEATURES_VERSION,
             run_type=run_type,
             params={"fixture_id": fixture.id},
             status="running",
