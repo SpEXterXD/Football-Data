@@ -323,3 +323,27 @@ def test_prediction_endpoints(client, fake_provider):
     first = league["results"][0]
     assert first["fixture"]["id"] == 504
     assert first["prediction"]["predicted_score"]
+
+
+def test_prediction_get_is_idempotent_and_post_forces_refresh(client, fake_provider):
+    ingest_everything(fake_provider)
+
+    first = client.get("/api/v1/fixtures/504/prediction")
+    assert first.status_code == 200
+    with SessionLocal() as db:
+        runs_after_first = db.query(PredictionRun).count()
+
+    second = client.get("/api/v1/fixtures/504/prediction")
+    assert second.status_code == 200
+    assert second.json()["model"]["probabilities"] == first.json()["model"]["probabilities"]
+    with SessionLocal() as db:
+        assert db.query(PredictionRun).count() == runs_after_first  # unchanged inputs → no new run
+
+    # POST always regenerates
+    refreshed = client.post("/api/v1/fixtures/504/prediction/refresh")
+    assert refreshed.status_code == 200
+    with SessionLocal() as db:
+        assert db.query(PredictionRun).count() == runs_after_first + 1
+
+    # POST on a finished fixture is refused
+    assert client.post("/api/v1/fixtures/501/prediction/refresh").status_code == 404

@@ -59,6 +59,8 @@ Analytics services live in `services/analytics` (form, insights, ratings, streng
 
 **Ingestion path:** beat schedule or manual `python -m scripts.sync <thing>` → sync service → `ApiFootballClient` (Redis cache → rate limiter → HTTPS) → normalization → idempotent upserts → `sync_runs` audit row.
 
+**Prediction path:** the worker (`refresh_predictions`, hourly) generates Poisson predictions for not-started fixtures — skipping fixtures whose inputs hash (model version + feature inputs) is unchanged — syncs the provider's external signal into `provider_predictions`, and backfills `actual_result` for finished fixtures. `compute_model_metrics` (daily) scores the stored predictions into `model_metrics`; `prune_retention` (daily) bounds the audit tables. The read API serves stored predictions; `GET /fixtures/{id}/prediction` generates on demand for not-started fixtures when no stored prediction matches the current inputs hash — an **intentional trade-off**: a GET triggers an audited DB write for fresh fixtures, keeping the demo path zero-config; repeat calls with unchanged data are read-only, and `POST /fixtures/{id}/prediction/refresh` forces regeneration.
+
 **Demo path:** identical, but the client is `DemoApiClient` (reads `backend/demo_data/api-football/*.json`) and the cache/rate-limiter are bypassed. `scripts/bootstrap_demo.py` (also run automatically at backend startup when the DB is empty) ingests the demo dataset into PostgreSQL so every endpoint works immediately.
 
 ## 5. Folder structure

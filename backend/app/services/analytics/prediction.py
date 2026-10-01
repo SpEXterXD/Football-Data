@@ -354,12 +354,42 @@ class PredictionService:
         )
 
     def serve_fixture(self, fixture_id: int) -> dict:
-        """Stored prediction; generates on demand for not-started fixtures."""
-        row = self.get_stored(fixture_id)
-        if row is None:
-            return self.predict_fixture(fixture_id)
+        """Stored prediction when the inputs hash is unchanged; regenerates otherwise.
+
+        For not-started fixtures this makes repeat GETs idempotent and cheap
+        (hash comparison only). Finished/live fixtures with a stored prediction
+        are served as-is; without one they are refused — generating after
+        kickoff would leak the match into its own prediction.
+        """
         fixture = self.db.get(Fixture, fixture_id)
+        if fixture is None:
+            raise LookupError(f"Fixture {fixture_id} not found")
+        row = self.get_stored(fixture_id)
+
+        if fixture.status_short == "NS":
+            try:
+                features, inputs = self._features(fixture)
+            except PredictionNotPossible:
+                features = inputs = None
+            if features is not None:
+                current_hash = self._inputs_hash(inputs)
+                latest_hash = self._latest_hash_by_fixture().get(fixture_id)
+                if row is None or latest_hash != current_hash:
+                    return self._generate(fixture, features, inputs, run_type="on_demand")
+
+        if row is None:
+            raise PredictionNotPossible(
+                f"No stored prediction for fixture {fixture_id} (status "
+                f"{fixture.status_short}); predictions are generated for "
+                "not-started fixtures only."
+            )
         return self._payload(fixture, row, inputs={})
+
+    def refresh_fixture(self, fixture_id: int) -> dict:
+        """Forced regeneration (POST /prediction/refresh) — bypasses the hash check."""
+        fixture = self._get_started_fixture(fixture_id)
+        features, inputs = self._features(fixture)
+        return self._generate(fixture, features, inputs, run_type="on_demand")
 
     def external_signal(self, fixture_id: int) -> dict | None:
         """Normalized provider prediction — the labelled "External signal" card.
@@ -436,9 +466,12 @@ class PredictionService:
         if row.expected_home_goals is not None and row.expected_away_goals is not None:
             # Re-derive the matrix markets from the stored (Numeric-rounded) λ
             # values through the model's own derivation so payload and predict()
-            # cannot drift. Stored λ are rounded to 3 decimals, so these can sit
+            # cannot drift. λ is normalized to storage precision first so freshly
+            # generated and DB-backed payloads agree exactly; these can still sit
             # within ~1e-3 of a full-precision predict() call.
-            markets = derive_markets(float(row.expected_home_goals), float(row.expected_away_goals))
+            markets = derive_markets(
+                round(float(row.expected_home_goals), 3), round(float(row.expected_away_goals), 3)
+            )
             over_2_5 = round(markets["over_2_5"], 4)
             btts = round(markets["btts"], 4)
 
@@ -447,14 +480,16 @@ class PredictionService:
             "fixture_id": fixture.id,
             "home_team": {"id": home.id, "name": home.name} if home else None,
             "away_team": {"id": away.id, "name": away.name} if away else None,
+            # Rounded to the storage precision so freshly generated and DB-backed
+            # payloads are byte-identical (Numeric(5,4) / Numeric(6,3) columns).
             "probabilities": {
-                "home": float(row.home_probability) if row.home_probability is not None else None,
-                "draw": float(row.draw_probability) if row.draw_probability is not None else None,
-                "away": float(row.away_probability) if row.away_probability is not None else None,
+                "home": round(float(row.home_probability), 4) if row.home_probability is not None else None,
+                "draw": round(float(row.draw_probability), 4) if row.draw_probability is not None else None,
+                "away": round(float(row.away_probability), 4) if row.away_probability is not None else None,
             },
             "expected_goals": {
-                "home": float(row.expected_home_goals) if row.expected_home_goals is not None else None,
-                "away": float(row.expected_away_goals) if row.expected_away_goals is not None else None,
+                "home": round(float(row.expected_home_goals), 3) if row.expected_home_goals is not None else None,
+                "away": round(float(row.expected_away_goals), 3) if row.expected_away_goals is not None else None,
             },
             "predicted_score": row.predicted_score,
             "over_under_2_5": over_2_5,

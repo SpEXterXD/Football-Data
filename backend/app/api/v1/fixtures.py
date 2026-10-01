@@ -205,6 +205,29 @@ def get_fixture_prediction(fixture_id: int, db: Session = Depends(get_db)):
     }
 
 
+@router.post("/fixtures/{fixture_id}/prediction/refresh")
+def refresh_fixture_prediction(fixture_id: int, db: Session = Depends(get_db)):
+    """Forced regeneration of the prediction (bypasses the unchanged-inputs skip)."""
+    from app.services.analytics import PredictionNotPossible, PredictionService
+    from app.services.analytics.config import PREDICTION_BANNER
+
+    if db.get(Fixture, fixture_id) is None:
+        raise HTTPException(status_code=404, detail="Fixture not found")
+    service = PredictionService(db)
+    try:
+        model = service.refresh_fixture(fixture_id)
+    except PredictionNotPossible as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "fixture_id": fixture_id,
+        "model": model,
+        "external": service.external_signal(fixture_id),
+        "banner": PREDICTION_BANNER,
+    }
+
+
 @router.get("/fixtures")
 def list_fixtures(
     db: Session = Depends(get_db),
