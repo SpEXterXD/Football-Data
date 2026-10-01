@@ -121,9 +121,46 @@ class PredictionService:
         }
         return features, inputs
 
+    # --------------------------------------------------------- inputs + hash
+
+    def _inputs_hash(self, inputs: dict) -> str:
+        """Hash the model version + feature inputs (never the outputs), so a model
+        change or any upstream data change forces regeneration."""
+        payload = {"model_version": self.model.version, "inputs": inputs}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
+
+    def _latest_hash_by_fixture(self) -> dict[int, str]:
+        """Latest completed run's inputs hash per fixture for the current model.
+
+        Runs store fixture_id/inputs_hash in their JSON params (no fixture column),
+        so the mapping is rebuilt in Python; retention pruning keeps this bounded.
+        """
+        runs = (
+            self.db.query(PredictionRun)
+            .filter(
+                PredictionRun.model_version == self.model.version,
+                PredictionRun.status == "completed",
+            )
+            .order_by(PredictionRun.id.desc())
+            .all()
+        )
+        latest: dict[int, str] = {}
+        for run in runs:
+            params = run.params or {}
+            fixture_id = params.get("fixture_id")
+            inputs_hash = params.get("inputs_hash")
+            if isinstance(fixture_id, int) and isinstance(inputs_hash, str):
+                latest.setdefault(fixture_id, inputs_hash)
+        return latest
+
     # ------------------------------------------------------------ generation
 
     def predict_fixture(self, fixture_id: int, run_type: str = "on_demand") -> dict:
+        fixture = self._get_started_fixture(fixture_id)
+        features, inputs = self._features(fixture)
+        return self._generate(fixture, features, inputs, run_type=run_type)
+
+    def _get_started_fixture(self, fixture_id: int) -> Fixture:
         fixture = self.db.get(Fixture, fixture_id)
         if fixture is None:
             raise LookupError(f"Fixture {fixture_id} not found")
@@ -132,25 +169,24 @@ class PredictionService:
                 f"Predictions are generated for not-started fixtures only "
                 f"(fixture {fixture_id} is {fixture.status_short})."
             )
+        return fixture
 
+    def _generate(self, fixture: Fixture, features: ModelFeatures, inputs: dict, run_type: str) -> dict:
         run = PredictionRun(
             model_version=self.model.version,
             feature_version=PREDICTION_MODEL_VERSION,
             run_type=run_type,
-            params={"fixture_id": fixture_id},
+            params={"fixture_id": fixture.id},
             status="running",
         )
         self.db.add(run)
         try:
-            features, inputs = self._features(fixture)
             prediction = self.model.predict(features)
             row = self._upsert_prediction(fixture, prediction)
             run.params = {
                 **run.params,
                 "inputs": inputs,
-                "inputs_hash": hashlib.sha256(
-                    json.dumps(inputs, sort_keys=True).encode()
-                ).hexdigest()[:16],
+                "inputs_hash": self._inputs_hash(inputs),
             }
             run.fixtures_count = 1
             run.status = "completed"
@@ -168,7 +204,11 @@ class PredictionService:
         return self._payload(fixture, row, inputs)
 
     def refresh_league(self, league_id: int, season: int, limit: int | None = None) -> dict:
-        """Generate predictions for every not-started fixture in the league-season."""
+        """Generate predictions for not-started fixtures, skipping unchanged inputs.
+
+        A fixture is skipped (no run row, no upsert) when the inputs hash — which
+        includes the model version — matches the latest stored run's hash.
+        """
         query = (
             self.db.query(Fixture)
             .filter(
@@ -182,16 +222,33 @@ class PredictionService:
             query = query.limit(limit)
         fixtures = query.all()
 
-        generated = skipped = 0
+        latest_hash = self._latest_hash_by_fixture()
+        generated = skipped_unchanged = skipped_errors = 0
         errors: list[str] = []
         for fixture in fixtures:
             try:
-                self.predict_fixture(fixture.id, run_type="scheduled")
-                generated += 1
+                features, inputs = self._features(fixture)
             except PredictionNotPossible as exc:
-                skipped += 1
+                skipped_errors += 1
                 errors.append(f"fixture {fixture.id}: {exc}")
-        return {"league_id": league_id, "season": season, "generated": generated, "skipped": skipped, "errors": errors}
+                continue
+            if latest_hash.get(fixture.id) == self._inputs_hash(inputs):
+                skipped_unchanged += 1
+                continue
+            try:
+                self._generate(fixture, features, inputs, run_type="scheduled")
+                generated += 1
+            except Exception as exc:  # noqa: BLE001 — one bad fixture must not stop the sweep
+                skipped_errors += 1
+                errors.append(f"fixture {fixture.id}: {exc}")
+        return {
+            "league_id": league_id,
+            "season": season,
+            "generated": generated,
+            "skipped_unchanged": skipped_unchanged,
+            "skipped_errors": skipped_errors,
+            "errors": errors,
+        }
 
     def _upsert_prediction(self, fixture: Fixture, prediction) -> Prediction:
         row = (

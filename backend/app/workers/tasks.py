@@ -116,3 +116,16 @@ def compute_model_metrics() -> dict:
             report = service.compute_league_metrics(league_id, settings.target_season)
             stats[str(league_id)] = report["total"]
     return stats
+
+
+@celery_app.task(name="app.workers.tasks.prune_retention", ignore_result=True)
+def prune_retention() -> dict:
+    """Daily retention pruning of the prediction_runs and sync_runs audit tables."""
+    from app.services.maintenance import RetentionService
+
+    with _session() as db:
+        service = RetentionService(db)
+        return {
+            "prediction_runs": service.prune_prediction_runs(),
+            "sync_runs": service.prune_sync_runs(),
+        }

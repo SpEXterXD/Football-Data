@@ -52,4 +52,8 @@ if settings.worker_schedules_enabled:
             "task": "app.workers.tasks.compute_model_metrics",
             "schedule": 86400.0,
         },
+        "prune-retention-daily": {
+            "task": "app.workers.tasks.prune_retention",
+            "schedule": 86400.0,
+        },
     }

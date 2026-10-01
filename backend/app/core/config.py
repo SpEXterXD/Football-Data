@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     sync_fixtures_interval_seconds: int = 900
     sync_standings_interval_seconds: int = 3_600
 
+    # Retention (days). prediction_runs keep the latest run per fixture plus
+    # everything newer than the window; sync_runs are pruned purely by age.
+    prediction_runs_retention_days: int = 30
+    sync_runs_retention_days: int = 90
+
     # Sync targets for scheduled jobs (demo league by default; set real league ids for live mode)
     target_league_ids_raw: str = "9001"
     target_season: int = 2026
