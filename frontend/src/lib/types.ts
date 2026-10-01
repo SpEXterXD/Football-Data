@@ -437,3 +437,22 @@ export type LeaguePredictionRow = {
     predicted_score: string | null;
   };
 };
+
+export type ModelMetricSummary = {
+  metric: string;
+  value: number;
+  sample_size: number | null;
+  window: { start: string | null; end: string | null };
+  computed_at: string | null;
+};
+
+export type LeagueModelMetrics = {
+  version: string;
+  league_id: number;
+  season: number;
+  models: Record<string, Record<string, ModelMetricSummary>>;
+  total: number;
+  low_sample: boolean;
+  note: string | null;
+  banner: string;
+};

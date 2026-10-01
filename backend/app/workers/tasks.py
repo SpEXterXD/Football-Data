@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
-from app.services.analytics import PredictionService
+from app.services.analytics import ModelMetricsService, PredictionService
 from app.services.ingestion import (
     FixtureSyncService,
     LeagueSyncService,
@@ -102,4 +102,17 @@ def refresh_predictions() -> dict:
             stats[f"{league_id}-external"] = external
         backfilled = service.backfill_results()
     stats["backfilled_results"] = backfilled
+    return stats
+
+
+@celery_app.task(name="app.workers.tasks.compute_model_metrics", ignore_result=True)
+def compute_model_metrics() -> dict:
+    """Daily track-record scoring of the stored predictions (plus the naive baseline)."""
+    settings = get_settings()
+    stats: dict = {}
+    with _session() as db:
+        service = ModelMetricsService(db)
+        for league_id in settings.target_league_ids:
+            report = service.compute_league_metrics(league_id, settings.target_season)
+            stats[str(league_id)] = report["total"]
     return stats

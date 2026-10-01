@@ -129,6 +129,72 @@ def get_league_predictions(
     return {"results": results, "total": len(results), "banner": PREDICTION_BANNER}
 
 
+@router.get("/leagues/{league_id}/model-metrics")
+def get_league_model_metrics(
+    league_id: int,
+    season: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Latest stored track record (accuracy/log-loss/Brier vs the naive baseline).
+
+    Read-only: rows are written by the `compute_model_metrics` worker task or the
+    `sync metrics` CLI. With nothing scored yet this is an empty state, never zeros.
+    """
+    from app.db.models import ModelMetric
+    from app.services.analytics.config import (
+        BASELINE_MODEL_VERSION,
+        METRICS_LOW_SAMPLE_NOTE,
+        METRICS_LOW_SAMPLE_THRESHOLD,
+        MODEL_METRICS_VERSION,
+        PREDICTION_BANNER,
+    )
+
+    if db.get(League, league_id) is None:
+        raise HTTPException(status_code=404, detail="League not found")
+    rows = (
+        db.query(ModelMetric)
+        .filter(ModelMetric.league_id == league_id, ModelMetric.season == season)
+        .all()
+    )
+
+    def _summary(row: ModelMetric) -> dict:
+        return {
+            "metric": row.metric,
+            "value": float(row.value),
+            "sample_size": row.sample_size,
+            "window": {
+                "start": row.window_start.isoformat() if row.window_start else None,
+                "end": row.window_end.isoformat() if row.window_end else None,
+            },
+            "computed_at": row.computed_at.isoformat() if row.computed_at else None,
+        }
+
+    models: dict[str, dict] = {}
+    for row in rows:
+        entry = models.setdefault(row.model_version, {})
+        entry[row.metric] = _summary(row)
+
+    sample = next(
+        (
+            m["accuracy"]["sample_size"]
+            for version, m in models.items()
+            if version != BASELINE_MODEL_VERSION and "accuracy" in m
+        ),
+        None,
+    )
+    low_sample = sample is None or sample < METRICS_LOW_SAMPLE_THRESHOLD
+    return {
+        "version": MODEL_METRICS_VERSION,
+        "league_id": league_id,
+        "season": season,
+        "models": models,
+        "total": sample or 0,
+        "low_sample": low_sample,
+        "note": METRICS_LOW_SAMPLE_NOTE if low_sample else None,
+        "banner": PREDICTION_BANNER,
+    }
+
+
 def _top_players(db: Session, league_id: int, season: int, metric: str) -> list[dict]:
     from app.db.models import Player, PlayerSeasonStatistic, Team
 

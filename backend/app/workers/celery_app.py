@@ -48,4 +48,8 @@ if settings.worker_schedules_enabled:
             "task": "app.workers.tasks.refresh_predictions",
             "schedule": 3600.0,
         },
+        "compute-model-metrics-daily": {
+            "task": "app.workers.tasks.compute_model_metrics",
+            "schedule": 86400.0,
+        },
     }

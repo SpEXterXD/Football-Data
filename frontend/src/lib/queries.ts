@@ -6,6 +6,7 @@ import type {
   Fixture,
   FixtureEvent,
   FixturePrediction,
+  LeagueModelMetrics,
   LeaguePredictionRow,
   Lineup,
   Paged,
@@ -170,6 +171,13 @@ export function useLeaguePredictions(leagueId: string, season: number) {
       apiFetch<{ results: LeaguePredictionRow[]; total: number; banner: string }>(
         `/api/v1/leagues/${leagueId}/predictions?season=${season}`
       ),
+  });
+}
+
+export function useLeagueModelMetrics(leagueId: string, season: number) {
+  return useQuery({
+    queryKey: ["league", leagueId, "model-metrics", season],
+    queryFn: () => apiFetch<LeagueModelMetrics>(`/api/v1/leagues/${leagueId}/model-metrics?season=${season}`),
   });
 }
 

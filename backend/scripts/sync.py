@@ -61,6 +61,10 @@ def main() -> None:
     p_predictions.add_argument("--league", type=int, required=True)
     p_predictions.add_argument("--season", type=int, required=True)
 
+    p_metrics = sub.add_parser("metrics", help="Score stored predictions (accuracy/log-loss/Brier + baseline)")
+    p_metrics.add_argument("--league", type=int, required=True)
+    p_metrics.add_argument("--season", type=int, required=True)
+
     sub.add_parser("live", help="Poll live fixtures once")
 
     args = parser.parse_args()
@@ -92,6 +96,10 @@ def main() -> None:
             stats["external"] = ProviderPredictionSyncService(db, provider).sync_upcoming(
                 args.league, args.season
             )
+        elif args.command == "metrics":
+            from app.services.analytics import ModelMetricsService
+
+            stats = ModelMetricsService(db).compute_league_metrics(args.league, args.season)
         elif args.command == "live":
             stats = FixtureSyncService(db, provider).sync_live()
         else:  # pragma: no cover

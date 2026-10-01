@@ -6,11 +6,12 @@ import { Suspense, useState } from "react";
 
 import { FormBadges } from "@/components/form-badges";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
+import { PredictionBanner } from "@/components/prediction-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UrlTabs } from "@/components/ui/tabs";
-import { formatRating, orDash } from "@/lib/format";
-import { useLeagueStandings, useTopScorers } from "@/lib/queries";
+import { formatDateShort, formatRating, orDash } from "@/lib/format";
+import { useLeagueModelMetrics, useLeaguePredictions, useLeagueStandings, useTopScorers } from "@/lib/queries";
 
 function StandingsTable({
   rows,
@@ -118,6 +119,87 @@ function TopPlayersTable({
   );
 }
 
+function PredictedFixtureRow({
+  row,
+}: {
+  row: import("@/lib/types").LeaguePredictionRow;
+}) {
+  const { fixture, prediction } = row;
+  const probs = prediction.probabilities;
+  return (
+    <tr className="border-b border-line/60 text-sm last:border-0 hover:bg-surface-2">
+      <td className="num whitespace-nowrap px-3 py-1.5 text-xs text-muted">
+        {formatDateShort(fixture.date_utc)}
+      </td>
+      <td className="max-w-[10rem] px-3 py-1.5">
+        <Link href={`/team/${fixture.home_team.id}`} className="block truncate hover:text-accent">
+          {fixture.home_team.name ?? "—"}
+        </Link>
+      </td>
+      <td className="num whitespace-nowrap px-2 py-1.5 text-center">
+        <Link href={`/match/${fixture.id}`} className="font-semibold hover:text-accent">
+          {prediction.predicted_score ?? "—"}
+        </Link>
+      </td>
+      <td className="max-w-[10rem] px-3 py-1.5">
+        <Link href={`/team/${fixture.away_team.id}`} className="block truncate hover:text-accent">
+          {fixture.away_team.name ?? "—"}
+        </Link>
+      </td>
+      <td className="num px-3 py-1.5 text-right text-xs text-muted">
+        {probs.home === null || probs.draw === null || probs.away === null
+          ? "N/A"
+          : `${Math.round(probs.home * 100)}/${Math.round(probs.draw * 100)}/${Math.round(probs.away * 100)}%`}
+      </td>
+    </tr>
+  );
+}
+
+const METRIC_LABELS: Record<string, string> = {
+  accuracy: "Accuracy",
+  log_loss: "Log-loss",
+  brier: "Brier",
+};
+
+function TrackRecordTable({ payload }: { payload: import("@/lib/types").LeagueModelMetrics }) {
+  const modelVersions = Object.keys(payload.models).sort();
+  const metricNames = ["accuracy", "log_loss", "brier"];
+  return (
+    <table className="w-full">
+      <caption className="sr-only">
+        Model track record versus baseline over backfilled predictions
+      </caption>
+      <thead>
+        <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
+          <th scope="col" className="px-3 py-1.5 font-medium">Metric</th>
+          {modelVersions.map((version) => (
+            <th key={version} scope="col" className="px-3 py-1.5 text-right font-medium">
+              {version === "baseline-frequency-v1" ? "Baseline (frequency)" : version}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {metricNames.map((metric) => (
+          <tr key={metric} className="border-b border-line/60 text-sm last:border-0">
+            <td className="px-3 py-1.5 text-xs uppercase tracking-wide text-faint">
+              {METRIC_LABELS[metric] ?? metric}
+            </td>
+            {modelVersions.map((version) => {
+              const entry = payload.models[version]?.[metric];
+              return (
+                <td key={version} className="num px-3 py-1.5 text-right font-medium">
+                  {entry ? entry.value.toFixed(3) : "N/A"}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function LeaguePageContent() {
   const params = useParams<{ id: string }>();
   const leagueId = params.id;
@@ -129,6 +211,8 @@ function LeaguePageContent() {
   const standingsQuery = useLeagueStandings(leagueId, season);
   const scorersQuery = useTopScorers(leagueId, season, "topscorers");
   const assistsQuery = useTopScorers(leagueId, season, "topassists");
+  const predictionsQuery = useLeaguePredictions(leagueId, season);
+  const metricsQuery = useLeagueModelMetrics(leagueId, season);
 
   return (
     <div className="space-y-5">
@@ -177,9 +261,90 @@ function LeaguePageContent() {
           { value: "table", label: "Table" },
           { value: "topscorers", label: "Top scorers" },
           { value: "topassists", label: "Top assists" },
+          { value: "predictions", label: "Predictions" },
+          { value: "record", label: "Track record" },
         ]}
         currentValue={tab}
       />
+
+      {tab === "predictions" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Upcoming with predicted scores</CardTitle>
+            <span className="text-xs text-faint">
+              {predictionsQuery.data?.results[0]?.prediction.model_version ?? "poisson-v1"}
+            </span>
+          </CardHeader>
+          <CardContent className="px-0 py-0">
+            {predictionsQuery.isLoading ? (
+              <ListSkeleton rows={5} />
+            ) : predictionsQuery.isError ? (
+              <ErrorState message="Could not load predictions." />
+            ) : (predictionsQuery.data?.results.length ?? 0) === 0 ? (
+              <div className="px-4">
+                <EmptyState>
+                  No stored predictions yet — the worker generates them for upcoming fixtures.
+                </EmptyState>
+              </div>
+            ) : (
+              <>
+                <table className="w-full">
+                  <caption className="sr-only">Upcoming fixtures with model-predicted scores</caption>
+                  <thead>
+                    <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
+                      <th scope="col" className="px-3 py-1.5 font-medium">Kick-off</th>
+                      <th scope="col" className="px-3 py-1.5 font-medium">Home</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium">Predicted</th>
+                      <th scope="col" className="px-3 py-1.5 font-medium">Away</th>
+                      <th scope="col" className="px-3 py-1.5 text-right font-medium">H/D/A</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {predictionsQuery.data!.results.map((row) => (
+                      <PredictedFixtureRow key={row.fixture.id} row={row} />
+                    ))}
+                  </tbody>
+                </table>
+                <div className="px-4 pb-4 pt-3">
+                  <PredictionBanner text={predictionsQuery.data!.banner} />
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {tab === "record" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Model track record</CardTitle>
+            <span className="text-xs text-faint">
+              scored on backfilled predictions only · {metricsQuery.data?.total ?? 0} samples
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {metricsQuery.isLoading ? (
+              <ListSkeleton rows={3} />
+            ) : metricsQuery.isError ? (
+              <ErrorState message="Could not load the track record." />
+            ) : !metricsQuery.data || Object.keys(metricsQuery.data.models).length === 0 ? (
+              <EmptyState>
+                No scored predictions yet — metrics appear once finished matches allow scoring.
+              </EmptyState>
+            ) : (
+              <>
+                <TrackRecordTable payload={metricsQuery.data} />
+                {metricsQuery.data.low_sample ? (
+                  <p className="text-xs text-warning" role="note">
+                    {metricsQuery.data.note ?? "Sample is small — treat these numbers as indicative."}
+                  </p>
+                ) : null}
+                <PredictionBanner text={metricsQuery.data.banner} />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {tab === "table" ? (
         <Card>

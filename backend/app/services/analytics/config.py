@@ -148,6 +148,19 @@ TEAM_COMPARISON_RULES: tuple[dict, ...] = (
 )
 H2H_MAX_MATCHES = 10
 
+# ── Model track record (Phase: quality loop) ─────────────────────────────────
+MODEL_METRICS_VERSION = "model-metrics-v1"
+# Naive reference model: outcome frequencies of the league's finished fixtures
+# strictly before each predicted kickoff, Laplace-smoothed so a class with zero
+# history doesn't produce degenerate log-losses.
+BASELINE_MODEL_VERSION = "baseline-frequency-v1"
+BASELINE_SMOOTHING_ALPHA = 1.0
+# Multiclass log-loss clipping: predictions can store rounded values that hit 0.
+LOG_LOSS_CLIP = 1e-7
+# Below this sample size the track record is flagged as indicative only.
+METRICS_LOW_SAMPLE_THRESHOLD = 30
+METRICS_LOW_SAMPLE_NOTE = "Sample is small — treat these numbers as indicative, not conclusive."
+
 # ── Prediction presentation (spec: responsible language, always shown) ───────
 PREDICTION_BANNER = (
     "Predictions are probabilistic estimates based on historical and current data. "

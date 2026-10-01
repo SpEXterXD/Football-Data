@@ -145,10 +145,18 @@ class PredictionRun(Base):
 
 class ModelMetric(Base):
     __tablename__ = "model_metrics"
-    __table_args__ = (Index("ix_model_metrics_model_metric", "model_version", "metric"),)
+    __table_args__ = (
+        # natural key for the metrics job's idempotent upsert
+        UniqueConstraint(
+            "model_version", "league_id", "season", "metric", name="uq_model_metrics_version_scope_metric"
+        ),
+        Index("ix_model_metrics_model_metric", "model_version", "metric"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_version: Mapped[str] = mapped_column(String(40))
+    league_id: Mapped[int | None] = mapped_column(ForeignKey("leagues.id"), index=True)
+    season: Mapped[int | None] = mapped_column(Integer)
     feature_version: Mapped[str | None] = mapped_column(String(40))
     metric: Mapped[str] = mapped_column(String(40))  # accuracy|log_loss|brier|calibration_*
     value: Mapped[float] = mapped_column(Numeric10_4)

@@ -112,7 +112,8 @@ Deliberately sequenced by the master plan (not stubs — simply not started):
 ## Limitations (honesty section, will grow with V2)
 
 - Football outcomes are highly stochastic; any probability surface is an estimate, never a guarantee — every prediction surface states this.
+- **The model's track record is measurable and published**: accuracy, multiclass log-loss and Brier score over backfilled, pre-kickoff predictions are computed by the `compute_model_metrics` job (`python -m scripts.sync metrics --league <id> --season <year>`, or the daily worker task) and shown on the league page's "Track record" tab next to a naive frequency baseline (`baseline-frequency-v1`) scored over the same fixtures. Predictions generated after kickoff are excluded from scoring (leakage guard). With no scored predictions the surface shows an empty state — never placeholder numbers.
 - The Poisson model is a V1 baseline: it uses season scoring/conceding rates with league normalization and shrinkage, not xG or squad data. Confidence labels (low/medium/high) reflect sample size.
 - Missing statistics reflect **real coverage gaps** in the source competition data, not bugs — the UI renders them as N/A (including rating components).
-- Small samples (early season, newly promoted teams) reduce confidence.
+- Small samples (early season, newly promoted teams) reduce confidence; the track-record card says so explicitly below 30 scored predictions.
 - The demo dataset is fictional and frozen in time; live data quality is bounded by API-Football's coverage and refresh cadences.
