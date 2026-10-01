@@ -165,6 +165,19 @@ def test_dashboard_aggregate(client, fake_provider):
     assert payload["recent"]["total"] >= 1
     assert payload["insights"] is not None and "results" in payload["insights"]
     assert payload["trending"] is not None and "rising" in payload["trending"]
+    # no stored predictions yet → empty model pick, never a placeholder
+    assert payload["model_pick"] is None
+
+    from app.db.session import SessionLocal
+    from app.services.analytics import PredictionService
+
+    PredictionService(SessionLocal()).refresh_league(42, 2025)
+    with_pick = client.get("/api/v1/dashboard?league=42&season=2025").json()
+    pick = with_pick["model_pick"]
+    assert pick is not None
+    assert pick["fixture"]["id"] == 504  # the only NS fixture with a prediction
+    assert pick["confidence"] in ("low", "medium", "high")
+    assert pick["banner"].startswith("Predictions are probabilistic")
 
 
 def test_search_includes_fixtures(client, fake_provider):

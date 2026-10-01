@@ -299,6 +299,15 @@ export type TopPlayer = {
   assists: number | null;
 };
 
+export type ModelPick = {
+  fixture: Fixture;
+  model_version: string;
+  probabilities: { home: number | null; draw: number | null; away: number | null };
+  predicted_score: string | null;
+  confidence: "low" | "medium" | "high";
+  banner: string;
+};
+
 export type DashboardPayload = {
   league_id: number | null;
   season: number | null;
@@ -308,6 +317,7 @@ export type DashboardPayload = {
   trending: { version: string; window: number; rising: TrendingRow[]; falling: TrendingRow[] } | null;
   insights: { version: string; results: Insight[]; total: number } | null;
   trending_form: Record<string, TeamFormSummary>;
+  model_pick: ModelPick | null;
 };
 
 // ── Analytics: scores, comparisons, predictions ──────────────────────────────

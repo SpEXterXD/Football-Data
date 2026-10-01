@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -390,6 +391,60 @@ class PredictionService:
         fixture = self._get_started_fixture(fixture_id)
         features, inputs = self._features(fixture)
         return self._generate(fixture, features, inputs, run_type="on_demand")
+
+    def league_model_pick(self, league_id: int, season: int) -> dict | None:
+        """Highest-confidence stored prediction among upcoming fixtures.
+
+        Selection (all here in the service layer): confidence tier first, then
+        the strongest favorite, then the soonest kickoff. None when nothing is
+        stored yet.
+        """
+        from app.api.v1.fixtures import serialize_fixture
+
+        rows = (
+            self.db.query(Fixture, Prediction)
+            .join(
+                Prediction,
+                (Prediction.fixture_id == Fixture.id)
+                & (Prediction.model_version == self.model.version),
+            )
+            .filter(
+                Fixture.league_id == league_id,
+                Fixture.season == season,
+                Fixture.status_short == "NS",
+            )
+            .all()
+        )
+        if not rows:
+            return None
+
+        tier = {"high": 0, "medium": 1, "low": 2}
+        candidate = None
+        for fixture, prediction in rows:
+            probs = [prediction.home_probability, prediction.draw_probability, prediction.away_probability]
+            if any(p is None for p in probs):
+                continue
+            strength = max(probs)
+            confidence = self._sample_confidence(fixture) or "low"
+            key = (tier.get(confidence, 3), -strength, fixture.date_utc or datetime.max)
+            if candidate is None or key < candidate[0]:
+                candidate = (key, fixture, prediction, confidence)
+        if candidate is None:
+            return None
+
+        _key, fixture, prediction, confidence = candidate
+        return {
+            "fixture": serialize_fixture(fixture).model_dump(),
+            "model_version": self.model.version,
+            "probabilities": {
+                "home": float(prediction.home_probability) if prediction.home_probability is not None else None,
+                "draw": float(prediction.draw_probability) if prediction.draw_probability is not None else None,
+                "away": float(prediction.away_probability) if prediction.away_probability is not None else None,
+            },
+            "predicted_score": prediction.predicted_score,
+            "confidence": confidence,
+            "banner": PREDICTION_BANNER,
+        }
 
     def external_signal(self, fixture_id: int) -> dict | None:
         """Normalized provider prediction — the labelled "External signal" card.

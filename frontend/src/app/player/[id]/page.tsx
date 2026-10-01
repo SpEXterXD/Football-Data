@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { CompareWith } from "@/components/compare-with";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
 import { ConfidenceBadge, ScoreDial, ScoreMeter } from "@/components/score-meter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -79,6 +80,7 @@ function PlayerPageContent() {
                 Team profile →
               </Link>
             ) : null}
+            <CompareWith kind="player" subjectId={playerId} season={season} />
           </div>
         </CardContent>
       </Card>

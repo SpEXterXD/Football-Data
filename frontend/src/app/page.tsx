@@ -5,6 +5,8 @@ import Link from "next/link";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
 import { FixtureTable } from "@/components/fixture-table";
 import { InsightCard } from "@/components/insight-card";
+import { ConfidenceBadge } from "@/components/score-meter";
+import { PredictionBanner } from "@/components/prediction-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useDashboard } from "@/lib/queries";
 
@@ -92,6 +94,54 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </section>
+
+      {data?.model_pick ? (
+        <section aria-label="Model pick of the round">
+          <Card>
+            <CardHeader>
+              <CardTitle>Model pick of the round</CardTitle>
+              <span className="text-xs text-faint">
+                highest-confidence stored prediction · {data.model_pick.model_version}
+              </span>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                <Link
+                  href={`/team/${data.model_pick.fixture.home_team.id}`}
+                  className="truncate text-right text-sm font-semibold hover:text-accent"
+                >
+                  {data.model_pick.fixture.home_team.name ?? "—"}
+                </Link>
+                <Link href={`/match/${data.model_pick.fixture.id}`} className="text-center">
+                  <span className="num block text-2xl font-bold hover:text-accent">
+                    {data.model_pick.predicted_score ?? "—"}
+                  </span>
+                  <span className="text-xs text-faint">predicted</span>
+                </Link>
+                <Link
+                  href={`/team/${data.model_pick.fixture.away_team.id}`}
+                  className="truncate text-sm font-semibold hover:text-accent"
+                >
+                  {data.model_pick.fixture.away_team.name ?? "—"}
+                </Link>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
+                <span className="num">
+                  H {data.model_pick.probabilities.home === null ? "N/A" : `${Math.round(data.model_pick.probabilities.home * 100)}%`}
+                </span>
+                <span className="num">
+                  D {data.model_pick.probabilities.draw === null ? "N/A" : `${Math.round(data.model_pick.probabilities.draw * 100)}%`}
+                </span>
+                <span className="num">
+                  A {data.model_pick.probabilities.away === null ? "N/A" : `${Math.round(data.model_pick.probabilities.away * 100)}%`}
+                </span>
+                <ConfidenceBadge confidence={data.model_pick.confidence} />
+              </div>
+              <PredictionBanner text={data.model_pick.banner} />
+            </CardContent>
+          </Card>
+        </section>
+      ) : null}
 
       {data?.insights && data.insights.results.length > 0 ? (
         <section aria-label="System insights">

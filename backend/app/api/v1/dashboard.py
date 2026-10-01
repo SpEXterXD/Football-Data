@@ -57,6 +57,7 @@ def dashboard(
 
     trending = None
     insights = None
+    model_pick = None
     form_by_team: dict[int, dict] = {}
     if league_id is not None and resolved_season is not None:
         service = InsightService(db)
@@ -66,6 +67,9 @@ def dashboard(
             form_by_team[row["team_id"]] = TeamFormService(db).form_summary(
                 row["team_id"], league_id, resolved_season
             )
+        from app.services.analytics import PredictionService
+
+        model_pick = PredictionService(db).league_model_pick(league_id, resolved_season)
 
     return {
         "league_id": league_id,
@@ -76,4 +80,5 @@ def dashboard(
         "trending": trending,
         "insights": insights,
         "trending_form": form_by_team,
+        "model_pick": model_pick,
     }

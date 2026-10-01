@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { CompareWith } from "@/components/compare-with";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
 import { FixtureTable } from "@/components/fixture-table";
 import { FormBadges } from "@/components/form-badges";
@@ -61,6 +62,7 @@ function TeamPageContent() {
                 Rank {standings.rank} · {orDash(standings.points, " pts")}
               </span>
             ) : null}
+            <CompareWith kind="team" subjectId={teamId} season={season} />
           </div>
           {team.venue ? (
             <p className="mt-1 text-sm text-muted">
