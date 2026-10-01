@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { EntityPicker } from "@/components/entity-picker";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
+import { VerdictCard } from "@/components/comparison";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateShort, orDash } from "@/lib/format";
@@ -113,9 +114,10 @@ function CompareTeamsContent() {
         <ErrorState message="Could not load the comparison." />
       ) : (
         <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Verdict</CardTitle>
+          <VerdictCard
+            verdict={query.data.verdict}
+            claims={query.data.claims}
+            header={
               <form
                 className="flex items-center gap-1"
                 onSubmit={(event) => {
@@ -141,21 +143,8 @@ function CompareTeamsContent() {
                   Go
                 </button>
               </form>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-base font-semibold">{query.data.verdict.text}</p>
-              <ul className="space-y-1.5">
-                {query.data.claims.map((claim) => (
-                  <li key={claim.metric} className="rounded border border-line bg-surface-2 px-3 py-2 text-sm">
-                    {claim.text}
-                  </li>
-                ))}
-                {query.data.claims.length === 0 ? (
-                  <li className="text-sm text-muted">No metric clears its comparison threshold — too close to call.</li>
-                ) : null}
-              </ul>
-            </CardContent>
-          </Card>
+            }
+          />
 
           <Card>
             <CardHeader>
