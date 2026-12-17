@@ -69,11 +69,14 @@ def get_player_overview(
     stats_query = db.query(PlayerSeasonStatistic).filter(PlayerSeasonStatistic.player_id == player_id)
     if season is not None:
         stats_query = stats_query.filter(PlayerSeasonStatistic.season == season)
-    records = stats_query.all()
+    records = stats_query.order_by(PlayerSeasonStatistic.season.desc()).all()
     season_stats = None
+    resolved_season = season
     if records:
-        # Prefer a row matching the requested league, else the first record.
+        # Prefer a row matching the requested league, else the first (latest) record.
         preferred = next((r for r in records if league is not None and r.league_id == league), records[0])
+        if resolved_season is None:
+            resolved_season = preferred.season
         season_stats = PlayerSeasonStatsOut.model_validate(preferred).model_dump()
         season_stats.update(
             {
@@ -89,7 +92,7 @@ def get_player_overview(
             }
         )
 
-    form = PlayerFormService(db).form_summary(player_id, league_id=league, season=season)
+    form = PlayerFormService(db).form_summary(player_id, league_id=league, season=resolved_season)
 
     return {
         "player": PlayerOut.model_validate(player).model_dump(),

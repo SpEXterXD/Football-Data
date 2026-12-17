@@ -39,6 +39,25 @@ export type Paged<T> = {
   total: number;
 };
 
+export type LeagueSeason = {
+  id: number;
+  year: number;
+  start_date: string | null;
+  end_date: string | null;
+  is_current: boolean;
+};
+
+export type League = {
+  id: number;
+  name: string;
+  league_type: string | null;
+  country_name: string | null;
+  country_code: string | null;
+  logo: string | null;
+  coverage: Record<string, unknown> | null;
+  seasons: LeagueSeason[];
+};
+
 export type SearchHit = {
   entity_type: "team" | "player" | "league" | "fixture";
   id: number;

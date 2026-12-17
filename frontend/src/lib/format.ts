@@ -53,3 +53,14 @@ export function formatRating(value: number | null | undefined): string {
     maximumFractionDigits: 2,
   }).format(value);
 }
+
+export function parsePositiveInt(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function parseSeasonParam(raw: string | null): number | undefined {
+  const parsed = parsePositiveInt(raw);
+  return parsed !== undefined && parsed > 1900 ? parsed : undefined;
+}

@@ -1,8 +1,8 @@
 """Comparison services (spec §6, V1 deterministic verdicts via a rule table).
 
 Rules are data (`config.py`), claims are emitted only when the relative delta
-clears the rule's threshold, and the final verdict is a count of claims won —
-no LLM, no scattered strings.
+clears the rule's threshold, and the final verdict is a count of claims won.
+No LLM and no scattered strings.
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ class PlayerComparisonService:
                 stats_query = stats_query.filter(PlayerSeasonStatistic.season == season)
             if league_id is not None:
                 stats_query = stats_query.filter(PlayerSeasonStatistic.league_id == league_id)
-            stats = stats_query.first()
+            stats = stats_query.order_by(PlayerSeasonStatistic.season.desc()).first()
             subjects.append(_Subject(pid, player.name, _player_metrics(stats)))
 
         claims, verdict = _evaluate(_rules(PLAYER_COMPARISON_RULES), subjects[0], subjects[1])
@@ -178,7 +178,7 @@ class TeamComparisonService:
                 stats_query = stats_query.filter(TeamSeasonStatistic.season == season)
             if league_id is not None:
                 stats_query = stats_query.filter(TeamSeasonStatistic.league_id == league_id)
-            stats = stats_query.first()
+            stats = stats_query.order_by(TeamSeasonStatistic.season.desc()).first()
             form = TeamFormService(self.db).form_summary(tid, league_id, season)
             form_ppg = (form.get("last5") or {}).get("ppg")
             subjects.append(_Subject(tid, team.name, _team_metrics(stats, form_ppg)))

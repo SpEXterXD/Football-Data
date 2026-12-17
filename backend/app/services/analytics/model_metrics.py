@@ -2,18 +2,19 @@
 
 Scoring rules:
 - Only predictions with a backfilled `actual_result` count, and only those whose
-  `generated_at` precedes the fixture kickoff (leakage guard — a prediction made
+  `generated_at` precedes the fixture kickoff (leakage guard: a prediction made
   after kickoff would be built from statistics that already include the match).
 - The naive `baseline-frequency-v1` model is scored over the same fixtures for
   reference: outcome frequencies of the league's finished fixtures strictly
   before each kickoff, Laplace-smoothed.
 - Rows upsert on (model_version, league_id, season, metric) so re-runs are
-  idempotent. With nothing scoreable the payload is empty — never zeros.
+  idempotent. With nothing scoreable the payload is empty (never zeros).
 """
 
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from datetime import date, datetime
 
 from sqlalchemy.orm import Session
@@ -189,17 +190,16 @@ class ModelMetricsService:
     ) -> None:
         window_start = date.fromisoformat(window["start"]) if window else None
         window_end = date.fromisoformat(window["end"]) if window else None
-        for metric_name, value in metrics.items():
-            row = (
-                self.db.query(ModelMetric)
-                .filter(
-                    ModelMetric.model_version == model_version,
-                    ModelMetric.league_id == league_id,
-                    ModelMetric.season == season,
-                    ModelMetric.metric == metric_name,
-                )
-                .one_or_none()
+        existing = {
+            row.metric: row
+            for row in self.db.query(ModelMetric).filter(
+                ModelMetric.model_version == model_version,
+                ModelMetric.league_id == league_id,
+                ModelMetric.season == season,
             )
+        }
+        for metric_name, value in metrics.items():
+            row = existing.get(metric_name)
             if row is None:
                 row = ModelMetric(
                     model_version=model_version,
@@ -248,14 +248,46 @@ class ModelMetricsService:
         self, league_id: int, season: int, fixtures: list[Fixture]
     ) -> dict:
         """Score baseline-frequency-v1 over the same prediction-covered fixtures."""
+        prior_rows = (
+            self.db.query(Fixture.date_utc, Fixture.home_goals, Fixture.away_goals)
+            .filter(
+                Fixture.league_id == league_id,
+                Fixture.season == season,
+                Fixture.status_short.in_(("FT", "AET", "PEN")),
+                Fixture.home_goals.isnot(None),
+                Fixture.away_goals.isnot(None),
+                Fixture.date_utc.isnot(None),
+            )
+            .order_by(Fixture.date_utc.asc())
+            .all()
+        )
+        # Prefix counts over finished matches sorted by kickoff so each fixture
+        # looks up strictly-prior counts in O(log N) instead of a per-fixture query.
+        prior_dates: list[datetime] = []
+        prefix_counts: list[tuple[int, int, int]] = [(0, 0, 0)]
+        h_total = d_total = a_total = 0
+        for dt, hg, ag in prior_rows:
+            naive_dt = _naive_utc(dt)
+            if naive_dt is None:
+                continue
+            if hg > ag:
+                h_total += 1
+            elif ag > hg:
+                a_total += 1
+            else:
+                d_total += 1
+            prior_dates.append(naive_dt)
+            prefix_counts.append((h_total, d_total, a_total))
+
         probs: list[tuple[float, float, float]] = []
         outcomes: list[str] = []
         scored: list[dict] = []
         for fixture in fixtures:
-            baseline = self.baseline_probabilities(fixture)
-            if baseline is None:
+            kickoff = _naive_utc(fixture.date_utc)
+            if kickoff is None:
                 continue
-            probs.append(baseline)
+            idx = bisect_left(prior_dates, kickoff)
+            probs.append(baseline_frequencies(prefix_counts[idx]))
             outcomes.append(fixture_home_or_away(fixture))
             scored.append({"fixture": fixture})
         if not scored:

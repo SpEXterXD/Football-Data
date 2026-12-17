@@ -180,10 +180,10 @@ function MatchPageContent() {
   const fixtureQuery = useFixture(fixtureId);
   const isLive = fixtureQuery.data?.is_live ?? false;
   const isUpcoming = fixtureQuery.data?.status.short === "NS";
-  const eventsQuery = useFixtureEvents(fixtureId, isLive);
-  const lineupsQuery = useFixtureLineups(fixtureId, isLive);
-  const statsQuery = useFixtureStatistics(fixtureId, isLive);
-  const predictionQuery = useFixturePrediction(fixtureId, isUpcoming);
+  const eventsQuery = useFixtureEvents(fixtureId, isLive, fixtureQuery.isSuccess && tab === "timeline");
+  const lineupsQuery = useFixtureLineups(fixtureId, isLive, fixtureQuery.isSuccess && tab === "lineups");
+  const statsQuery = useFixtureStatistics(fixtureId, isLive, fixtureQuery.isSuccess && tab === "stats");
+  const predictionQuery = useFixturePrediction(fixtureId, fixtureQuery.isSuccess && isUpcoming && tab === "prediction");
 
   if (fixtureQuery.isLoading) {
     return (
@@ -269,7 +269,7 @@ function MatchPageContent() {
             <Card>
               <CardContent>
                 <EmptyState>
-                  No prediction is available for this match yet — the model needs finished matches in
+                  No prediction is available for this match yet. The model needs finished matches in
                   this league to calibrate.
                 </EmptyState>
               </CardContent>
@@ -284,7 +284,7 @@ function MatchPageContent() {
         <Card>
           <CardHeader>
             <CardTitle>Timeline</CardTitle>
-            {isLive ? <span className="text-xs text-warning">live — updating every 15 s</span> : null}
+            {isLive ? <span className="text-xs text-warning">live, updating every 15 s</span> : null}
           </CardHeader>
           <CardContent>
             {eventsQuery.isLoading ? (

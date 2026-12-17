@@ -61,16 +61,32 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <section aria-label="Page introduction" className="flex items-baseline justify-between">
+      <section aria-label="Page introduction" className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-lg font-semibold tracking-tight">Match day dashboard</h1>
-        <p className="text-xs text-faint">All times shown in your local timezone.</p>
+        <div className="flex items-center gap-3 text-xs">
+          {data?.league_id ? (
+            <Link
+              href={
+                data.season
+                  ? `/league/${data.league_id}?season=${data.season}`
+                  : `/league/${data.league_id}`
+              }
+              className="text-accent hover:underline"
+            >
+              League table &amp; track record →
+            </Link>
+          ) : null}
+          <span className="text-faint">All times shown in your local timezone.</span>
+        </div>
       </section>
 
       <section aria-label="Live matches" aria-live="polite">
         <Card>
           <CardHeader>
             <CardTitle>Live now</CardTitle>
-            <span className="text-xs text-faint">updates every 30 s</span>
+            <span className="text-xs text-faint">
+              {(data?.live.total ?? 0) > 0 ? "updates every 30 s" : "polls while live"}
+            </span>
           </CardHeader>
           <CardContent className="px-0 py-0">
             {query.isLoading ? (

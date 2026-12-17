@@ -111,4 +111,7 @@ def cleanup_test_db():
 
     app_engine.dispose()
     if TEST_DB.exists():
-        TEST_DB.unlink()
+        try:
+            TEST_DB.unlink()
+        except PermissionError:
+            pass

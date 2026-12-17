@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { CompareWith } from "@/components/compare-with";
@@ -10,7 +10,7 @@ import { ConfidenceBadge, ScoreDial, ScoreMeter } from "@/components/score-meter
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UrlTabs } from "@/components/ui/tabs";
-import { formatDateShort, formatRating, orDash } from "@/lib/format";
+import { formatDateShort, formatRating, orDash, parseSeasonParam } from "@/lib/format";
 import { usePlayerOverview, usePlayerRating } from "@/lib/queries";
 
 function Metric({ label, value }: { label: string; value: string | number | null | undefined }) {
@@ -32,11 +32,12 @@ function RatingPill({ rating }: { rating: number | null }) {
 }
 
 function PlayerPageContent() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const playerId = params.id;
   const searchParams = useSearchParams();
   const seasonParam = searchParams.get("season");
-  const season = seasonParam ? Number(seasonParam) : undefined;
+  const season = parseSeasonParam(seasonParam);
   const tab = searchParams.get("tab") ?? "form";
   const [seasonInput, setSeasonInput] = useState("");
 
@@ -94,9 +95,9 @@ function PlayerPageContent() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const value = seasonInput.trim();
-                window.location.href = value
+                router.push(value
                   ? `/player/${playerId}?season=${encodeURIComponent(value)}`
-                  : `/player/${playerId}`;
+                  : `/player/${playerId}`);
               }}
             >
               <label htmlFor="player-season" className="sr-only">
@@ -233,7 +234,7 @@ function PlayerPageContent() {
                       </div>
                     </dl>
                     <p className="text-xs text-faint">
-                      N/A components are excluded from the weighted mean — missing data is never invented.
+                      N/A components are excluded from the weighted mean; missing data is never invented.
                     </p>
                   </div>
                 </div>
@@ -254,8 +255,9 @@ function PlayerPageContent() {
                 <EmptyState>No finished matches with player data.</EmptyState>
               </div>
             ) : (
-              <table className="w-full">
-                <caption className="sr-only">Recent matches with player performance</caption>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <caption className="sr-only">Recent matches with player performance</caption>
                 <thead>
                   <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
                     <th scope="col" className="px-3 py-1.5 font-medium">Date</th>
@@ -292,7 +294,8 @@ function PlayerPageContent() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+                </table>
+              </div>
             )}
           </CardContent>
         </Card>

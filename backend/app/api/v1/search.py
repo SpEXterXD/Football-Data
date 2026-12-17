@@ -51,7 +51,7 @@ def search(
         for league in leagues
     ]
 
-    hits += _fixture_hits(db, needle_for(q), limit)
+    hits += _fixture_hits(db, needle_for(q.strip()), limit)
 
     return {"query": q, "results": [hit.model_dump() for hit in hits], "total": len(hits)}
 

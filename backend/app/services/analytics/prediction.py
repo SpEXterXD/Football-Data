@@ -12,7 +12,8 @@ import hashlib
 import json
 from datetime import datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 
 from app.db.base import utcnow
 from app.db.models import Fixture, Prediction, PredictionRun, ProviderPrediction, Team, TeamSeasonStatistic
@@ -39,8 +40,12 @@ class PredictionService:
     # ------------------------------------------------------------- features
 
     def _league_goal_averages(self, league_id: int, season: int) -> tuple[float, float, int]:
-        fixtures = (
-            self.db.query(Fixture)
+        count, home_goals, away_goals = (
+            self.db.query(
+                func.count(Fixture.id),
+                func.sum(Fixture.home_goals),
+                func.sum(Fixture.away_goals),
+            )
             .filter(
                 Fixture.league_id == league_id,
                 Fixture.season == season,
@@ -48,35 +53,31 @@ class PredictionService:
                 Fixture.home_goals.isnot(None),
                 Fixture.away_goals.isnot(None),
             )
-            .all()
+            .one()
         )
-        if not fixtures:
+        if not count:
             raise PredictionNotPossible(
-                "No finished matches in this league-season yet — the model has no baseline."
+                "No finished matches in this league-season yet; the model has no baseline."
             )
-        home_goals = sum(f.home_goals for f in fixtures)
-        away_goals = sum(f.away_goals for f in fixtures)
         return (
-            round(home_goals / len(fixtures), 3),
-            round(away_goals / len(fixtures), 3),
-            len(fixtures),
+            round(float(home_goals or 0) / count, 3),
+            round(float(away_goals or 0) / count, 3),
+            int(count),
         )
 
-    def _team_rates(self, team_id: int, league_id: int, season: int) -> tuple[float, float, int]:
+    def _team_rates_from_row(self, row: TeamSeasonStatistic | None) -> tuple[float, float, int]:
         """(attack ratio, defense ratio, matches) vs the per-team league average."""
-        row = self._team_season_row(team_id, league_id, season)
         if row is None or not row.played:
             return 1.0, 1.0, 0
         return float(row.goals_for or 0) / row.played, float(row.goals_against or 0) / row.played, row.played
 
-    def _team_split_rates(
-        self, team_id: int, league_id: int, season: int, venue: str
+    def _team_split_rates_from_row(
+        self, row: TeamSeasonStatistic | None, venue: str
     ) -> tuple[float | None, float | None, int]:
         """(attack rate, defense rate, matches) for the team's home or away split.
 
-        None rates mean the split has no sample — the model falls back to overall.
+        None rates mean the split has no sample; the model falls back to overall.
         """
-        row = self._team_season_row(team_id, league_id, season)
         if row is None:
             return None, None, 0
         if venue == "home":
@@ -98,7 +99,12 @@ class PredictionService:
             .one_or_none()
         )
 
-    def _features(self, fixture: Fixture) -> tuple[ModelFeatures, dict]:
+    def _features(
+        self,
+        fixture: Fixture,
+        league_avg: tuple[float, float, int] | None = None,
+        team_rows: dict[int, TeamSeasonStatistic] | None = None,
+    ) -> tuple[ModelFeatures, dict]:
         league_id, season = fixture.league_id, fixture.season
         if league_id is None or season is None:
             raise PredictionNotPossible("Fixture is missing league/season context.")
@@ -106,13 +112,25 @@ class PredictionService:
         if home_id is None or away_id is None:
             raise PredictionNotPossible("Fixture teams are not known yet.")
 
-        league_home_avg, league_away_avg, league_matches = self._league_goal_averages(league_id, season)
+        league_home_avg, league_away_avg, league_matches = (
+            league_avg if league_avg is not None else self._league_goal_averages(league_id, season)
+        )
         league_per_team = (league_home_avg + league_away_avg) / 2
 
-        home_gf, home_ga, home_n = self._team_rates(home_id, league_id, season)
-        away_gf, away_ga, away_n = self._team_rates(away_id, league_id, season)
-        home_gf_h, home_ga_h, home_home_n = self._team_split_rates(home_id, league_id, season, "home")
-        away_gf_a, away_ga_a, away_away_n = self._team_split_rates(away_id, league_id, season, "away")
+        home_row = (
+            team_rows.get(home_id)
+            if team_rows is not None
+            else self._team_season_row(home_id, league_id, season)
+        )
+        away_row = (
+            team_rows.get(away_id)
+            if team_rows is not None
+            else self._team_season_row(away_id, league_id, season)
+        )
+        home_gf, home_ga, home_n = self._team_rates_from_row(home_row)
+        away_gf, away_ga, away_n = self._team_rates_from_row(away_row)
+        home_gf_h, home_ga_h, home_home_n = self._team_split_rates_from_row(home_row, "home")
+        away_gf_a, away_ga_a, away_away_n = self._team_split_rates_from_row(away_row, "away")
 
         def ratio(rate: float) -> float:
             return round(rate / league_per_team, 3) if league_per_team > 0 else 1.0
@@ -171,6 +189,23 @@ class PredictionService:
         payload = {"model_version": self.model.version, "inputs": inputs}
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
+    def _latest_hash_for_fixture(self, fixture_id: int) -> str | None:
+        """Latest completed run's inputs hash for a single fixture, stopping at first hit."""
+        runs = (
+            self.db.query(PredictionRun.params)
+            .filter(
+                PredictionRun.model_version == self.model.version,
+                PredictionRun.status == "completed",
+            )
+            .order_by(PredictionRun.id.desc())
+        )
+        for (params,) in runs:
+            if not params:
+                continue
+            if params.get("fixture_id") == fixture_id and isinstance(params.get("inputs_hash"), str):
+                return params["inputs_hash"]
+        return None
+
     def _latest_hash_by_fixture(self) -> dict[int, str]:
         """Latest completed run's inputs hash per fixture for the current model.
 
@@ -178,7 +213,7 @@ class PredictionService:
         so the mapping is rebuilt in Python; retention pruning keeps this bounded.
         """
         runs = (
-            self.db.query(PredictionRun)
+            self.db.query(PredictionRun.params)
             .filter(
                 PredictionRun.model_version == self.model.version,
                 PredictionRun.status == "completed",
@@ -187,8 +222,9 @@ class PredictionService:
             .all()
         )
         latest: dict[int, str] = {}
-        for run in runs:
-            params = run.params or {}
+        for (params,) in runs:
+            if not params:
+                continue
             fixture_id = params.get("fixture_id")
             inputs_hash = params.get("inputs_hash")
             if isinstance(fixture_id, int) and isinstance(inputs_hash, str):
@@ -248,8 +284,8 @@ class PredictionService:
     def refresh_league(self, league_id: int, season: int, limit: int | None = None) -> dict:
         """Generate predictions for not-started fixtures, skipping unchanged inputs.
 
-        A fixture is skipped (no run row, no upsert) when the inputs hash — which
-        includes the model version — matches the latest stored run's hash.
+        A fixture is skipped (no run row, no upsert) when the inputs hash (including
+        the model version) matches the latest stored run's hash.
         """
         query = (
             self.db.query(Fixture)
@@ -267,9 +303,41 @@ class PredictionService:
         latest_hash = self._latest_hash_by_fixture()
         generated = skipped_unchanged = skipped_errors = 0
         errors: list[str] = []
+        if not fixtures:
+            return {
+                "league_id": league_id,
+                "season": season,
+                "generated": 0,
+                "skipped_unchanged": 0,
+                "skipped_errors": 0,
+                "errors": [],
+            }
+
+        try:
+            league_avg = self._league_goal_averages(league_id, season)
+        except PredictionNotPossible as exc:
+            for fixture in fixtures:
+                skipped_errors += 1
+                errors.append(f"fixture {fixture.id}: {exc}")
+            return {
+                "league_id": league_id,
+                "season": season,
+                "generated": 0,
+                "skipped_unchanged": 0,
+                "skipped_errors": skipped_errors,
+                "errors": errors,
+            }
+
+        team_rows = {
+            row.team_id: row
+            for row in self.db.query(TeamSeasonStatistic).filter(
+                TeamSeasonStatistic.league_id == league_id,
+                TeamSeasonStatistic.season == season,
+            )
+        }
         for fixture in fixtures:
             try:
-                features, inputs = self._features(fixture)
+                features, inputs = self._features(fixture, league_avg=league_avg, team_rows=team_rows)
             except PredictionNotPossible as exc:
                 skipped_errors += 1
                 errors.append(f"fixture {fixture.id}: {exc}")
@@ -280,7 +348,7 @@ class PredictionService:
             try:
                 self._generate(fixture, features, inputs, run_type="scheduled")
                 generated += 1
-            except Exception as exc:  # noqa: BLE001 — one bad fixture must not stop the sweep
+            except Exception as exc:  # noqa: BLE001 (one bad fixture must not stop the sweep)
                 skipped_errors += 1
                 errors.append(f"fixture {fixture.id}: {exc}")
         return {
@@ -359,7 +427,7 @@ class PredictionService:
 
         For not-started fixtures this makes repeat GETs idempotent and cheap
         (hash comparison only). Finished/live fixtures with a stored prediction
-        are served as-is; without one they are refused — generating after
+        are served as-is; without one they are refused because generating after
         kickoff would leak the match into its own prediction.
         """
         fixture = self.db.get(Fixture, fixture_id)
@@ -373,9 +441,7 @@ class PredictionService:
             except PredictionNotPossible:
                 features = inputs = None
             if features is not None:
-                current_hash = self._inputs_hash(inputs)
-                latest_hash = self._latest_hash_by_fixture().get(fixture_id)
-                if row is None or latest_hash != current_hash:
+                if row is None or self._latest_hash_for_fixture(fixture_id) != self._inputs_hash(inputs):
                     return self._generate(fixture, features, inputs, run_type="on_demand")
 
         if row is None:
@@ -387,7 +453,7 @@ class PredictionService:
         return self._payload(fixture, row, inputs={})
 
     def refresh_fixture(self, fixture_id: int) -> dict:
-        """Forced regeneration (POST /prediction/refresh) — bypasses the hash check."""
+        """Forced regeneration (POST /prediction/refresh), bypassing the hash check."""
         fixture = self._get_started_fixture(fixture_id)
         features, inputs = self._features(fixture)
         return self._generate(fixture, features, inputs, run_type="on_demand")
@@ -403,6 +469,7 @@ class PredictionService:
 
         rows = (
             self.db.query(Fixture, Prediction)
+            .options(joinedload(Fixture.home_team), joinedload(Fixture.away_team))
             .join(
                 Prediction,
                 (Prediction.fixture_id == Fixture.id)
@@ -418,6 +485,15 @@ class PredictionService:
         if not rows:
             return None
 
+        played_by_team = {
+            team_id: count or 0
+            for team_id, count in self.db.query(
+                TeamSeasonStatistic.team_id, TeamSeasonStatistic.played
+            ).filter(
+                TeamSeasonStatistic.league_id == league_id,
+                TeamSeasonStatistic.season == season,
+            )
+        }
         tier = {"high": 0, "medium": 1, "low": 2}
         candidate = None
         for fixture, prediction in rows:
@@ -425,7 +501,20 @@ class PredictionService:
             if any(p is None for p in probs):
                 continue
             strength = max(probs)
-            confidence = self._sample_confidence(fixture) or "low"
+            if fixture.home_team_id is None or fixture.away_team_id is None:
+                confidence = "low"
+            else:
+                confidence = (
+                    self.model.confidence(
+                        ModelFeatures(
+                            home_team_id=fixture.home_team_id,
+                            away_team_id=fixture.away_team_id,
+                            home_matches=played_by_team.get(fixture.home_team_id, 0),
+                            away_matches=played_by_team.get(fixture.away_team_id, 0),
+                        )
+                    )
+                    or "low"
+                )
             key = (tier.get(confidence, 3), -strength, fixture.date_utc or datetime.max)
             if candidate is None or key < candidate[0]:
                 candidate = (key, fixture, prediction, confidence)
@@ -447,7 +536,7 @@ class PredictionService:
         }
 
     def external_signal(self, fixture_id: int) -> dict | None:
-        """Normalized provider prediction — the labelled "External signal" card.
+        """Normalized provider prediction (the labelled "External signal" card).
 
         Read from `provider_predictions` (worker-synced); never merged with our
         probabilities and never fetched at request time.

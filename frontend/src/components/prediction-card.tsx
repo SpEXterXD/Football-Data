@@ -25,7 +25,7 @@ export function PredictionBanner({ text }: { text?: string }) {
   );
 }
 
-/** Our Poisson model output — clearly separated from any provider signal. */
+/** Our Poisson model output, kept separate from any provider signal. */
 export function PredictionCard({ prediction }: { prediction: FixturePrediction }) {
   const { model, external, banner } = prediction;
   const probs = model.probabilities;
@@ -97,7 +97,7 @@ export function PredictionCard({ prediction }: { prediction: FixturePrediction }
               </div>
             ) : null}
             <p className="text-xs text-faint">
-              Shown for reference only — never merged with our model output.
+              Shown for reference only; never merged with our model output.
             </p>
           </CardContent>
         </Card>

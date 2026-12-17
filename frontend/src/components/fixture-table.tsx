@@ -46,22 +46,24 @@ export function FixtureTable({
   caption?: string;
 }) {
   return (
-    <table className="w-full">
-      {caption ? <caption className="sr-only">{caption}</caption> : null}
-      <thead>
-        <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
-          <th scope="col" className="px-3 py-1.5 font-medium">Kick-off</th>
-          <th scope="col" className="px-3 py-1.5 font-medium">Home</th>
-          <th scope="col" className="px-2 py-1.5 text-center font-medium">Score</th>
-          <th scope="col" className="px-3 py-1.5 font-medium">Away</th>
-          <th scope="col" className="px-3 py-1.5 text-right font-medium">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {fixtures.map((fixture) => (
-          <FixtureRow key={fixture.id} fixture={fixture} withDate={withDate} />
-        ))}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        {caption ? <caption className="sr-only">{caption}</caption> : null}
+        <thead>
+          <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
+            <th scope="col" className="px-3 py-1.5 font-medium">Kick-off</th>
+            <th scope="col" className="px-3 py-1.5 font-medium">Home</th>
+            <th scope="col" className="px-2 py-1.5 text-center font-medium">Score</th>
+            <th scope="col" className="px-3 py-1.5 font-medium">Away</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fixtures.map((fixture) => (
+            <FixtureRow key={fixture.id} fixture={fixture} withDate={withDate} />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

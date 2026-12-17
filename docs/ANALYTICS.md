@@ -1,6 +1,6 @@
-# Analytics & prediction engine design (implemented Phase 4–5)
+# Analytics & prediction engine design
 
-This document is the analytics engine design (spec §22.5). **Status: implemented** — `backend/app/services/analytics/` ships the form, insight, rating, strength, comparison, prediction and track-record services described below, behind versioned config in `analytics/config.py`. Current version strings:
+`backend/app/services/analytics/` implements the form, insight, rating, strength, comparison, prediction, and track-record services behind versioned config in `analytics/config.py`. Current version strings:
 
 | Version | Scope |
 |---|---|
@@ -31,9 +31,9 @@ The V2 columns of the catalog remain unimplemented (schema-ready).
 | Momentum / Similarity / Simulation / Backtest / Report | V2 | Slots reserved in schema & config |
 
 Rules enforced by design:
-- **Services only** — no scoring math inline in routes or React components; routes call services, services call repositories.
-- **Explainability** — every score returns `{overall, components{...}, weights_version}` (shape per spec §6). Components are the seven canonical keys for players (attack, chance_creation, finishing, progression, defense, consistency, recent_form) and equivalents for teams.
-- **Central, versioned weights** — one config module (`app/analysis/weights.py`) holds named weight sets (`player-score-v1`, `team-score-v1`, `match-momentum-v1`, position profiles `GK/CB/FB/DM/CM/AM/WG/ST`); changing weights creates a new version, never edits history.
+- **Services only**: no scoring math inline in routes or React components; routes call services, services query the DB.
+- **Explainability**: every score returns `{overall, components{...}, weights_version}`. Components are the seven canonical keys for players (`attack`, `chance_creation`, `finishing`, `progression`, `defense`, `consistency`, `recent_form`) and three for teams (`attack`, `defense`, `consistency`).
+- **Central, versioned weights**: `backend/app/services/analytics/config.py` holds named weight sets (`player-score-v1`, `team-score-v2`, position profiles `GK`/`CB`/`FB`/`DM`/`CM`/`AM`/`WG`/`ST`). Changing weights creates a new version rather than mutating history.
 
 ## 2. Comparison verdicts (V1, deterministic)
 
@@ -49,19 +49,19 @@ class ComparisonRule:
     template: str          # "{winner} has superior scoring output."
 ```
 
-The evaluator compares both subjects per rule, emits ordered claims only when `|delta| >= threshold`, plus a final overall verdict. Thresholds live in config (`comparison-thresholds-v1`), never inline. No LLM involved.
+The evaluator compares both subjects per rule and emits ordered claims only when `|delta| >= threshold`, plus a final overall verdict. Thresholds live in config (`comparison-thresholds-v1`), never inline.
 
-## 3. Poisson goal model (V1, spec §2.4)
+## 3. Poisson goal model
 
-**Features (all from our own DB — never the provider's prediction endpoint):** per-team recent scoring/conceding rates (league-normalized), home/attack and away/defense splits, league average goals, home advantage factor; small-sample shrinkage toward league mean (early season / promoted teams get lower confidence, stated in output).
+**Features (all from our own DB, never the provider's prediction endpoint):** per-team recent scoring/conceding rates (league-normalized), home/attack and away/defense splits, league average goals, home advantage factor, and small-sample shrinkage toward the league mean (early-season or promoted teams get lower confidence, stated in output).
 
-**Math:** λ_home = league_home_avg × home_attack_strength × away_defense_weakness; λ_away symmetric; Dixon-Coles low-score adjustment optional in V2; score matrix P(i,j) = Poisson(i; λ_home)·Poisson(j; λ_away) for 0..10 → derives home/draw/away probabilities, most-likely scoreline, over/under 2.5, BTTS.
+**Math:** `lambda_home = league_home_avg * home_attack_strength * away_defense_weakness`; `lambda_away` symmetric; Dixon-Coles low-score adjustment in `poisson-v1.1` (`DC_RHO`); score matrix `P(i, j)` for `0..10` derives home/draw/away probabilities, most-likely scoreline, over/under 2.5, and BTTS.
 
-**Storage (spec §13):** every run writes `predictions` with `model_version="poisson-v1"`, `generated_at`, inputs snapshot hash; `actual_result` backfilled by a worker when the fixture finishes. Runs audited in `prediction_runs`.
+**Storage:** every run writes `predictions` with `model_version`, `generated_at`, and inputs snapshot hash; `actual_result` is backfilled by a worker when the fixture finishes. Runs are audited in `prediction_runs`.
 
-**External signal:** API-Football's `/predictions` output is displayed as a separate, clearly-labelled "External signal" card — never merged into our probabilities without an explicit annotation.
+**External signal:** API-Football's `/predictions` output is displayed as a separate, clearly labelled "External signal" card and never merged into our probabilities.
 
-**Swappability:** `PredictionModel` ABC (`fit/predict_proba/predict_scoreline/version`) in `app/analysis/models/`; Poisson is the first implementation. V2 adds Elo, logistic regression, LightGBM behind the same interface; ensemble weights chosen by validation performance (backtesting), not guessed.
+**Swappability:** `PredictionModel` ABC (`fit/predict_proba/predict_scoreline/version`) lives in `backend/app/services/analytics/models/`. Poisson is the first implementation; V2 adds Elo, logistic regression, and LightGBM behind the same interface.
 
 ## 4. System insights (V1)
 
@@ -86,9 +86,8 @@ Every stored prediction carries `actual_result` (backfilled by the worker when t
 - **Baseline** (`baseline-frequency-v1`): for each scored fixture, the league's historical
   home/draw/away frequencies computed only from finished fixtures strictly before that kickoff,
   Laplace-smoothed (`BASELINE_SMOOTHING_ALPHA = 1.0`). It is scored over exactly the same fixture set.
-- **Storage**: one `model_metrics` row per `(model_version, league_id, season, metric)` (upsert —
-  idempotent), with sample size and the scored window. The job runs daily in the worker
-  (`compute_model_metrics`) and ad hoc via `python -m scripts.sync metrics --league … --season …`.
+- **Storage**: one `model_metrics` row per `(model_version, league_id, season, metric)` (idempotent upsert), with sample size and the scored window. The job runs daily in the worker
+  (`compute_model_metrics`) and ad hoc via `python -m scripts.sync metrics --league ... --season ...`.
 - **Presentation**: `GET /leagues/{id}/model-metrics` and the league page "Track record" tab show
   model vs baseline with sample size; below `METRICS_LOW_SAMPLE_THRESHOLD = 30` scored predictions the
   surface states the sample is indicative only. With zero scored predictions it shows an empty state,

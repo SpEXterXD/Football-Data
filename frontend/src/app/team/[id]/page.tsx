@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { CompareWith } from "@/components/compare-with";
@@ -11,7 +11,7 @@ import { FormBadges } from "@/components/form-badges";
 import { ConfidenceBadge, ScoreDial, ScoreMeter } from "@/components/score-meter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatNumber, orDash } from "@/lib/format";
+import { formatNumber, orDash, parseSeasonParam } from "@/lib/format";
 import { useTeamOverview, useTeamStrength } from "@/lib/queries";
 
 function SeasonStat({ label, value }: { label: string; value: string | number | null }) {
@@ -24,11 +24,12 @@ function SeasonStat({ label, value }: { label: string; value: string | number | 
 }
 
 function TeamPageContent() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const teamId = params.id;
   const [seasonInput, setSeasonInput] = useState("");
   const seasonParam = useSearchParams().get("season");
-  const season = seasonParam ? Number(seasonParam) : undefined;
+  const season = parseSeasonParam(seasonParam);
 
   const query = useTeamOverview(teamId, season);
   const strengthQuery = useTeamStrength(teamId, season);
@@ -83,9 +84,9 @@ function TeamPageContent() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const value = seasonInput.trim();
-                window.location.href = value
+                router.push(value
                   ? `/team/${teamId}?season=${encodeURIComponent(value)}`
-                  : `/team/${teamId}`;
+                  : `/team/${teamId}`);
               }}
             >
               <label htmlFor="team-season" className="sr-only">
@@ -268,8 +269,9 @@ function TeamPageContent() {
               <EmptyState>No player statistics available for this team.</EmptyState>
             </div>
           ) : (
-            <table className="w-full">
-              <caption className="sr-only">Squad players with season statistics</caption>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <caption className="sr-only">Squad players with season statistics</caption>
               <thead>
                 <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
                   <th scope="col" className="px-3 py-1.5 font-medium">Player</th>
@@ -296,7 +298,8 @@ function TeamPageContent() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </CardContent>
       </Card>

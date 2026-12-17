@@ -1,6 +1,6 @@
-# Database schema — PostgreSQL
+# Database schema (PostgreSQL)
 
-The **full schema (spec §12), including V2-only tables, is created in Phase 1** — empty tables for V2 consumers are intentional so later phases need no disruptive migrations.
+The full schema, including V2-only tables, is created in Phase 1 so later phases need no disruptive migrations.
 
 Conventions:
 
@@ -25,12 +25,12 @@ Conventions:
 
 | Table | Purpose | Uniqueness / indexes |
 |---|---|---|
-| `fixtures` | One row per match: date/status/goals/score halves, venue denorm (`venue_name`, `venue_city` — always displayable), `round`, `is_live` derived boolean | pk `id` (API); idx on `(league_id, season)`, `date_utc`, `status_short`, `is_live`, `home_team_id`, `away_team_id` |
+| `fixtures` | One row per match: date/status/goals/score halves, venue denorm (`venue_name`, `venue_city` so headers always render), `round`, `is_live` derived boolean | pk `id` (API); idx on `(league_id, season)`, `date_utc`, `status_short`, `is_live`, `home_team_id`, `away_team_id` |
 | `fixture_events` | Goals/cards/subs/var timeline | unique `(fixture_id, event_index)` (spec §12) |
 | `fixture_lineups` | Per-team lineup header (formation, coach, colors) | unique `(fixture_id, team_id)` |
 | `fixture_lineup_players` | Starting XI + bench rows (`is_starter`, shirt number, grid) | unique `(fixture_id, team_id, player_id)` |
 | `fixture_statistics` | Per-team match stats, normalized rows (`stat_type`, `stat_value` as API string) | unique `(fixture_id, team_id, stat_type)` |
-| `fixture_player_statistics` | Per-player per-fixture stats — wide columns for analytics-critical fields (minutes, rating, goals, assists, shots, passes, duels, dribbles, cards, penalties) | unique `(fixture_id, team_id, player_id)`; idx `player_id` |
+| `fixture_player_statistics` | Per-player per-fixture stats: wide columns for analytics fields (minutes, rating, goals, assists, shots, passes, duels, dribbles, cards, penalties) | unique `(fixture_id, team_id, player_id)`; idx `player_id` |
 
 ## Season aggregates & reference data
 
@@ -40,24 +40,24 @@ Conventions:
 | `player_season_statistics` | Appearances/minutes/rating + per-stat totals (mirrors API-Football player statistics block) | `(player_id, team_id, league_id, season)` |
 | `standings` | Full table rows incl. rank, points, form, group, description | `(league_id, season, team_id)`; idx `(league_id, season, rank)` |
 | `injuries` | Player unavailability (fixture-scoped where API provides) | idx `fixture_id` |
-| `transfers` | Player transfer history (records JSONB) — **V2 data, table built now** | `player_id` |
+| `transfers` | Player transfer history (records JSONB, V2 table built now) | `player_id` |
 | `head_to_head` | Pair→fixture index for fast H2H lookups | unique `fixture_id` |
 
 ## Provider data (external signal)
 
 | Table | Purpose |
 |---|---|
-| `provider_predictions` | Raw API-Football `/predictions` payload per fixture (unique `fixture_id`), synced by the worker only — rendered as the labelled "External signal" card, never merged with our model output |
+| `provider_predictions` | Raw API-Football `/predictions` payload per fixture (unique `fixture_id`), synced by the worker only; rendered as the labelled "External signal" card, never merged with our model output |
 
-## Analytics & ML (V1 Poisson writes `predictions`; the rest are V2 consumers — built empty now)
+## Analytics & ML (V1 Poisson writes `predictions` and `model_metrics`; the rest are V2 tables)
 
 | Table | Purpose |
 |---|---|
 | `elo_ratings` | Team Elo snapshots (V2) |
-| `features_team` / `features_player` | Materialized feature vectors keyed by `feature_version` — unique `(subject, league_id, season, feature_version)` so feature evolution never destroys reproducibility |
-| `predictions` | **V1 (Poisson) writes here** per spec §13: `model_version`, 1X2 probabilities, expected goals, predicted score, `generated_at`, `actual_result` (+actual goals) — unique `(fixture_id, model_version)` |
+| `features_team` / `features_player` | Materialized feature vectors keyed by `feature_version`, unique `(subject, league_id, season, feature_version)` so feature evolution preserves reproducibility |
+| `predictions` | V1 Poisson writes here: `model_version`, 1X2 probabilities, expected goals, predicted score, `generated_at`, `actual_result` (+actual goals), unique `(fixture_id, model_version)` |
 | `prediction_runs` | Audit of every prediction batch (model/feature version, params JSONB, status) |
-| `model_metrics` | Backtest/evaluation metrics (log loss, Brier, …) with eval window — V2 |
+| `model_metrics` | Track-record evaluation metrics (accuracy, log loss, Brier) scoped by `(model_version, league_id, season, metric)` |
 | `simulation_runs` / `simulation_results` | Monte Carlo league sims (V2) |
 | `analytics_reports` | Generated report payloads (V2) |
 
@@ -65,11 +65,11 @@ Conventions:
 
 | Table | Purpose |
 |---|---|
-| `users` | Accounts (UUID pk, `password_hash`) — endpoints land in Phase 6 |
-| `favorites` | Favorite teams/players/leagues per user — unique `(user_id, entity_type, entity_id)` |
+| `users` | Accounts (UUID pk, `password_hash`); endpoints land in Phase 6 |
+| `favorites` | Favorite teams/players/leagues per user; unique `(user_id, entity_type, entity_id)` |
 | `sync_runs` | Ingestion audit log: job name, params, status, stats JSONB, timings (supports observability + coverage-skip logging) |
 
 ## Migration policy
 
 - `alembic upgrade head` runs as the backend container's pre-start command; locally `cd backend && alembic upgrade head`.
-- Score/feature/prediction reproducibility comes from versioned rows (`weights_version`, `feature_version`, `model_version`) — **never** in-place rewrites of historical scores.
+- Score/feature/prediction reproducibility comes from versioned rows (`weights_version`, `feature_version`, `model_version`); historical scores are never rewritten in place.

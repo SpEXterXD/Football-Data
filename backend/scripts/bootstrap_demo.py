@@ -2,7 +2,7 @@
 
 Runs automatically at backend startup when DEMO_MODE=true and the DB is empty;
 also callable as `python -m scripts.bootstrap_demo`. Uses the same sync services
-as live mode against the DemoApiClient — zero API-Football calls.
+as live mode against the DemoApiClient (zero API-Football calls).
 """
 
 from __future__ import annotations
@@ -37,11 +37,11 @@ def bootstrap_demo_if_needed() -> bool:
         return False
     with SessionLocal() as db:
         if db.query(League).count() > 0:
-            logger.info("Database already populated — skipping demo bootstrap")
+            logger.info("Database already populated; skipping demo bootstrap")
             return False
 
     provider = make_provider(settings)
-    logger.info("Empty database + demo mode — ingesting the demo dataset")
+    logger.info("Empty database + demo mode; ingesting the demo dataset")
     with SessionLocal() as db:
         LeagueSyncService(db, provider).sync_all()
         for league_id in settings.target_league_ids:

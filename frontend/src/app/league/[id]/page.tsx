@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { FormBadges } from "@/components/form-badges";
@@ -10,8 +10,14 @@ import { PredictionBanner } from "@/components/prediction-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UrlTabs } from "@/components/ui/tabs";
-import { formatDateShort, formatRating, orDash } from "@/lib/format";
-import { useLeagueModelMetrics, useLeaguePredictions, useLeagueStandings, useTopScorers } from "@/lib/queries";
+import { formatDateShort, formatRating, orDash, parseSeasonParam } from "@/lib/format";
+import {
+  useLeague,
+  useLeagueModelMetrics,
+  useLeaguePredictions,
+  useLeagueStandings,
+  useTopScorers,
+} from "@/lib/queries";
 
 function StandingsTable({
   rows,
@@ -19,8 +25,9 @@ function StandingsTable({
   rows: import("@/lib/types").StandingsRow[];
 }) {
   return (
-    <table className="w-full">
-      <caption className="sr-only">League standings with points and recent form</caption>
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <caption className="sr-only">League standings with points and recent form</caption>
       <thead>
         <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
           <th scope="col" className="px-3 py-1.5 font-medium">#</th>
@@ -65,7 +72,8 @@ function StandingsTable({
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }
 
@@ -77,8 +85,9 @@ function TopPlayersTable({
   metric: "goals" | "assists";
 }) {
   return (
-    <table className="w-full">
-      <caption className="sr-only">Top players by {metric}</caption>
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <caption className="sr-only">Top players by {metric}</caption>
       <thead>
         <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
           <th scope="col" className="px-3 py-1.5 font-medium">#</th>
@@ -115,7 +124,8 @@ function TopPlayersTable({
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }
 
@@ -165,10 +175,11 @@ function TrackRecordTable({ payload }: { payload: import("@/lib/types").LeagueMo
   const modelVersions = Object.keys(payload.models).sort();
   const metricNames = ["accuracy", "log_loss", "brier"];
   return (
-    <table className="w-full">
-      <caption className="sr-only">
-        Model track record versus baseline over backfilled predictions
-      </caption>
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <caption className="sr-only">
+          Model track record versus baseline over backfilled predictions
+        </caption>
       <thead>
         <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
           <th scope="col" className="px-3 py-1.5 font-medium">Metric</th>
@@ -196,61 +207,97 @@ function TrackRecordTable({ payload }: { payload: import("@/lib/types").LeagueMo
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }
 
 function LeaguePageContent() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const leagueId = params.id;
   const searchParams = useSearchParams();
-  const season = Number(searchParams.get("season") ?? new Date().getFullYear());
+  const leagueQuery = useLeague(leagueId);
+
+  const rawSeason = parseSeasonParam(searchParams.get("season"));
+  const resolvedSeason =
+    rawSeason ??
+    leagueQuery.data?.seasons?.find((s) => s.is_current)?.year ??
+    leagueQuery.data?.seasons?.[0]?.year ??
+    (leagueQuery.isFetched ? new Date().getFullYear() : Number.NaN);
+  const season = Number.isFinite(resolvedSeason) ? resolvedSeason : new Date().getFullYear();
+
   const tab = searchParams.get("tab") ?? "table";
   const [seasonInput, setSeasonInput] = useState("");
 
-  const standingsQuery = useLeagueStandings(leagueId, season);
-  const scorersQuery = useTopScorers(leagueId, season, "topscorers");
-  const assistsQuery = useTopScorers(leagueId, season, "topassists");
-  const predictionsQuery = useLeaguePredictions(leagueId, season);
-  const metricsQuery = useLeagueModelMetrics(leagueId, season);
+  const seasonReady = Number.isFinite(resolvedSeason);
+  const standingsQuery = useLeagueStandings(leagueId, season, seasonReady && tab === "table");
+  const scorersQuery = useTopScorers(leagueId, season, "topscorers", seasonReady && tab === "topscorers");
+  const assistsQuery = useTopScorers(leagueId, season, "topassists", seasonReady && tab === "topassists");
+  const predictionsQuery = useLeaguePredictions(leagueId, season, seasonReady && tab === "predictions");
+  const metricsQuery = useLeagueModelMetrics(leagueId, season, seasonReady && tab === "record");
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-        <h1 className="text-lg font-semibold tracking-tight">League {leagueId}</h1>
+        <h1 className="text-lg font-semibold tracking-tight">
+          {leagueQuery.data?.name ?? `League ${leagueId}`}
+        </h1>
+        {leagueQuery.data?.country_name ? (
+          <span className="text-sm text-muted">{leagueQuery.data.country_name}</span>
+        ) : null}
         <span className="num rounded border border-line bg-surface-2 px-2 py-0.5 text-sm text-muted">
           Season {season}
         </span>
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = seasonInput.trim();
-            const params2 = new URLSearchParams(searchParams.toString());
-            if (value) params2.set("season", value);
-            window.location.href = `/league/${leagueId}${params2.toString() ? `?${params2}` : ""}`;
-          }}
-        >
-          <label htmlFor="league-season" className="sr-only">
-            Season
-          </label>
-          <input
-            id="league-season"
-            type="number"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="Season"
-            value={seasonInput}
-            onChange={(event) => setSeasonInput(event.target.value)}
-            className="num w-20 rounded border border-line bg-surface-2 px-2 py-1 text-xs"
-          />
-          <button
-            type="submit"
-            className="rounded border border-line bg-surface-2 px-2 py-1 text-xs hover:border-accent"
+        {leagueQuery.data?.seasons?.length ? (
+          <select
+            aria-label="Select season"
+            value={season}
+            onChange={(e) => {
+              const params2 = new URLSearchParams(searchParams.toString());
+              params2.set("season", e.target.value);
+              router.push(`/league/${leagueId}?${params2.toString()}`);
+            }}
+            className="num rounded border border-line bg-surface-2 px-2 py-1 text-xs"
           >
-            Go
-          </button>
-        </form>
+            {leagueQuery.data.seasons.map((s) => (
+              <option key={s.id} value={s.year}>
+                {s.year}{s.is_current ? " (current)" : ""}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = seasonInput.trim();
+              const params2 = new URLSearchParams(searchParams.toString());
+              if (value) params2.set("season", value);
+              router.push(`/league/${leagueId}${params2.toString() ? `?${params2}` : ""}`);
+            }}
+          >
+            <label htmlFor="league-season" className="sr-only">
+              Season
+            </label>
+            <input
+              id="league-season"
+              type="number"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Season"
+              value={seasonInput}
+              onChange={(event) => setSeasonInput(event.target.value)}
+              className="num w-20 rounded border border-line bg-surface-2 px-2 py-1 text-xs"
+            />
+            <button
+              type="submit"
+              className="rounded border border-line bg-surface-2 px-2 py-1 text-xs hover:border-accent"
+            >
+              Go
+            </button>
+          </form>
+        )}
       </div>
 
       <UrlTabs
@@ -283,28 +330,30 @@ function LeaguePageContent() {
             ) : (predictionsQuery.data?.results.length ?? 0) === 0 ? (
               <div className="px-4">
                 <EmptyState>
-                  No stored predictions yet — the worker generates them for upcoming fixtures.
+                  No stored predictions yet. The worker generates them for upcoming fixtures.
                 </EmptyState>
               </div>
             ) : (
               <>
-                <table className="w-full">
-                  <caption className="sr-only">Upcoming fixtures with model-predicted scores</caption>
-                  <thead>
-                    <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
-                      <th scope="col" className="px-3 py-1.5 font-medium">Kick-off</th>
-                      <th scope="col" className="px-3 py-1.5 font-medium">Home</th>
-                      <th scope="col" className="px-2 py-1.5 text-center font-medium">Predicted</th>
-                      <th scope="col" className="px-3 py-1.5 font-medium">Away</th>
-                      <th scope="col" className="px-3 py-1.5 text-right font-medium">H/D/A</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {predictionsQuery.data!.results.map((row) => (
-                      <PredictedFixtureRow key={row.fixture.id} row={row} />
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <caption className="sr-only">Upcoming fixtures with model-predicted scores</caption>
+                    <thead>
+                      <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
+                        <th scope="col" className="px-3 py-1.5 font-medium">Kick-off</th>
+                        <th scope="col" className="px-3 py-1.5 font-medium">Home</th>
+                        <th scope="col" className="px-2 py-1.5 text-center font-medium">Predicted</th>
+                        <th scope="col" className="px-3 py-1.5 font-medium">Away</th>
+                        <th scope="col" className="px-3 py-1.5 text-right font-medium">H/D/A</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {predictionsQuery.data!.results.map((row) => (
+                        <PredictedFixtureRow key={row.fixture.id} row={row} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="px-4 pb-4 pt-3">
                   <PredictionBanner text={predictionsQuery.data!.banner} />
                 </div>
@@ -329,14 +378,14 @@ function LeaguePageContent() {
               <ErrorState message="Could not load the track record." />
             ) : !metricsQuery.data || Object.keys(metricsQuery.data.models).length === 0 ? (
               <EmptyState>
-                No scored predictions yet — metrics appear once finished matches allow scoring.
+                No scored predictions yet. Metrics appear once finished matches allow scoring.
               </EmptyState>
             ) : (
               <>
                 <TrackRecordTable payload={metricsQuery.data} />
                 {metricsQuery.data.low_sample ? (
                   <p className="text-xs text-warning" role="note">
-                    {metricsQuery.data.note ?? "Sample is small — treat these numbers as indicative."}
+                    {metricsQuery.data.note ?? "Sample is small; treat these numbers as indicative."}
                   </p>
                 ) : null}
                 <PredictionBanner text={metricsQuery.data.banner} />

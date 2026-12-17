@@ -6,7 +6,7 @@ export function VerdictCard({
   verdict,
   claims,
   header,
-  emptyText = "No metric clears its comparison threshold — too close to call.",
+  emptyText = "No metric clears its comparison threshold; too close to call.",
 }: {
   verdict: ComparisonVerdict;
   claims: ComparisonClaim[];

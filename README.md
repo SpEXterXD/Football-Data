@@ -1,20 +1,43 @@
 # Football Intelligence
 
-An analytics platform for football data built on **API-Football v3** — ingestion, normalization, PostgreSQL storage, caching, a foundation for statistical/ML models, explainable analytics, and a Poisson match-prediction engine. This repository delivers **Phases 1–5** of the master build plan (Infrastructure, Data layer, Core UI, Analytics, Prediction), verified end-to-end in **demo mode**.
+A full-stack football analytics and match prediction platform built on **API-Football v3**. It ingests competition data into PostgreSQL, serves a FastAPI read API, renders a Next.js dashboard, computes explainable player and team ratings, and runs a Poisson match-prediction engine with tracked evaluation metrics.
 
-> **Status — what works today**
-> Full demo pipeline (static dataset → ingestion → PostgreSQL → REST API → dashboard UI), the complete database schema (§12 + provider-predictions table), the API-Football client (rate limiting, caching, retries, batching), coverage-aware sync services, a Celery worker with scheduled sync + prediction jobs, explainable player ratings & team strength, rule-based insights and comparisons with H2H, the Poisson prediction model with stored, audited predictions and a labelled external signal, Docker Compose, and a 67-test suite that runs with **zero API key and zero network**.
->
-> **Not built yet** (by design, see [What is NOT built](#what-is-not-built-yet)): auth + favorites endpoints, and everything in V2 (ensemble models, backtesting, simulation, scouting, reports).
+## Features
 
----
+- **Data Ingestion & Caching**: Rate-limited API-Football v3 client with exponential backoff, fixture batching (`ids=`), Redis response caching with per-endpoint TTLs, coverage-aware sync services, idempotent natural-key upserts, and `sync_runs` audit logging.
+- **Demo Mode**: First-class `DEMO_MODE=true` transport (`DemoApiClient`) serving a seeded, fictional dataset ("Demo Super League") through the exact same ingestion, database, API, and analytics code paths with zero network calls.
+- **Core Surfaces**: Matchday dashboard (live, upcoming, recent results, trending form, rule-based insights, model pick), league pages (standings, top scorers/assists, predictions, track record), match center (timeline, team stats, line-ups, predictions), team and player profiles, global search, and side-by-side team/player comparisons.
+- **Explainable Analytics**: Versioned scoring services (`backend/app/services/analytics/`) for rolling player/team form, position-profiled player ratings (`player-score-v1`), league-normalized team strength (`team-score-v2`), deterministic rule-table comparisons (`comparison-thresholds-v1`), and rule-based league insights (`insight-rules-v1`).
+- **Poisson Prediction Engine & Track Record**: `PoissonGoalModel` (`poisson-v1`) and `PoissonSplitGoalModel` (`poisson-v1.1` with venue splits and Dixon-Coles adjustment), audited `prediction_runs` with inputs-hash deduplication, backfilled `actual_result` ground truth, strict separation of provider `/predictions` as an "External signal" card, and `ModelMetricsService` (`model-metrics-v1`) scoring accuracy, log-loss, and Brier score against a naive frequency baseline (`baseline-frequency-v1`).
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.11+, FastAPI, SQLAlchemy 2.0, Pydantic v2, Alembic, Celery (worker + beat), httpx, Redis |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, TanStack Query v5 |
+| Database | PostgreSQL 16 (Docker / production), SQLite (tests and local dev without Docker) |
+| Testing & Lint | pytest (101 backend tests), Ruff, Vitest + Testing Library (11 frontend tests), TypeScript |
+
+## Architecture Overview
+
+1. **Quota-Protection Boundary**: The browser never calls API-Football. Only the Celery worker and explicit CLI syncs (`python -m scripts.sync`) import the provider client. All HTTP endpoints read exclusively from PostgreSQL and Redis.
+2. **No Fabricated Data**: Missing provider fields are stored as `NULL` and rendered as `N/A` or `-` in the UI. Analytics components with missing inputs are excluded from weighted means and renormalized.
+3. **Versioned Math**: All weights, thresholds, and model versions live in `backend/app/services/analytics/config.py`. Changing scoring logic requires bumping the corresponding version string.
+4. **Honest Predictions**: Every prediction surface displays the fixed probabilistic disclaimer banner and keeps third-party `/predictions` payloads separate from model outputs.
+
+For deeper documentation, see:
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/DATABASE.md](docs/DATABASE.md)
+- [docs/INGESTION.md](docs/INGESTION.md)
+- [docs/ANALYTICS.md](docs/ANALYTICS.md)
 
 ## Quickstart
 
-### Docker Compose (recommended)
+### Option 1: Docker Compose (Recommended)
 
 ```bash
-cp .env.example .env          # defaults run in demo mode, no API key needed
+cp .env.example .env
 docker compose up --build
 ```
 
@@ -22,98 +45,101 @@ docker compose up --build
 |---|---|
 | Frontend | http://localhost:3000 |
 | Backend API | http://localhost:8000/api/v1 |
-| OpenAPI docs | http://localhost:8000/api/docs |
+| OpenAPI Docs | http://localhost:8000/api/docs |
 
-The backend applies migrations (`alembic upgrade head`), then auto-ingests the built-in demo dataset on first start (empty DB + `DEMO_MODE=true`). The worker starts once the backend is healthy.
+On startup, the backend runs `alembic upgrade head` and automatically ingests the demo dataset when the database is empty and `DEMO_MODE=true`.
 
-### Local development without Docker
+### Option 2: Local Development (Without Docker)
 
-Requires Python 3.11+ and Node 20+.
+Requires Python 3.11+ and Node.js 20+.
 
 ```bash
-# Backend
+# 1. Backend
 cd backend
-python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"   # POSIX: .venv/bin/pip
-alembic upgrade head                                            # sqlite dev DB by default
-python -m scripts.bootstrap_demo                                # ingest demo dataset
-uvicorn app.main:app --port 8000
+python -m venv .venv
+.venv/Scripts/pip install -e ".[dev]"      # POSIX: .venv/bin/pip install -e ".[dev]"
+alembic upgrade head                        # defaults to sqlite:///./dev-demo.db
+python -m scripts.bootstrap_demo            # ingest demo dataset and generate predictions
+.venv/Scripts/python -m uvicorn app.main:app --port 8000
 
-# Frontend (second terminal)
+# 2. Frontend (in a second terminal)
 cd frontend
 npm install
 NEXT_PUBLIC_DEMO_MODE=true npm run dev
 ```
 
-Notes for the no-Docker path: the default `DATABASE_URL` is `sqlite:///./dev-demo.db` (the schema is portable; production uses PostgreSQL). Redis is optional — the cache layer degrades to no-op with a logged warning if unreachable.
+Notes for local development:
+- Redis is optional; if unreachable (or if `CACHE_DISABLED=true`), caching degrades gracefully to a no-op with a logged warning.
+- Next.js only reads `.env*` files inside `frontend/`. If running outside Docker with custom `NEXT_PUBLIC_*` values, set them in `frontend/.env.local` or pass them inline.
+- On Windows, SQLite URLs must use the three-slash relative form (`sqlite:///./dev-demo.db`), and Celery requires `--pool=solo`.
 
-### Running against the live API-Football
+### Option 3: Live API-Football Ingestion
 
-1. Get a key at api-football.com (free plan: ~10 req/min and a daily cap — the client self-throttles at `API_FOOTBALL_RPM`).
-2. In `.env`: `DEMO_MODE=false`, `API_FOOTBALL_KEY=...`, `TARGET_LEAGUE_IDS=39` (e.g. Premier League), `TARGET_SEASON=2026`.
-3. Seed once, then let the worker keep things fresh:
+1. Obtain an API key from [api-football.com](https://www.api-football.com/). Set `API_FOOTBALL_RPM` to match your plan's rate limit (free plan default: `10`).
+2. Update `.env`:
+   ```env
+   DEMO_MODE=false
+   API_FOOTBALL_KEY=your_api_key
+   TARGET_LEAGUE_IDS=39
+   TARGET_SEASON=2026
+   NEXT_PUBLIC_DEMO_MODE=false
+   ```
+3. Run an initial sync, then let the Celery worker handle scheduled updates:
+   ```bash
+   cd backend
+   python -m scripts.sync leagues --current
+   python -m scripts.sync teams --league 39 --season 2026
+   python -m scripts.sync fixtures --league 39 --season 2026
+   python -m scripts.sync standings --league 39 --season 2026
+   python -m scripts.sync fixture --id <fixture_id>
+   python -m scripts.sync predictions --league 39 --season 2026
+   python -m scripts.sync metrics --league 39 --season 2026
+   ```
 
-```bash
-cd backend
-python -m scripts.sync leagues --current
-python -m scripts.sync teams --league 39 --season 2026
-python -m scripts.sync fixtures --league 39 --season 2026
-python -m scripts.sync standings --league 39 --season 2026
-python -m scripts.sync fixture --id <fixture_id>   # events/lineups/statistics
-python -m scripts.sync predictions --league 39 --season 2026   # Poisson + external signal
-```
+## Environment Variables
 
----
+See [.env.example](.env.example) for the complete list of configuration keys.
 
-## Demo mode
+- **Server-only**: `API_FOOTBALL_KEY`, `DATABASE_URL`, `REDIS_URL`, `CACHE_DISABLED`, `JWT_SECRET`, `TARGET_LEAGUE_IDS`, `TARGET_SEASON`, retention settings, and cache TTLs.
+- **Client-exposed**: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEMO_MODE`.
 
-`DEMO_MODE=true` swaps the API-Football transport for `DemoApiClient`, which serves a committed, deterministic **fictional** dataset ("Demo Super League" — 10 teams, 90 fixtures: finished rounds, a frozen in-play matchday, and scheduled rounds, plus events/lineups/statistics/player stats/standings/top lists/injuries/provider-shaped predictions). It speaks the exact API-Football envelope, so **the same ingestion, database, and endpoint code paths run as in live mode** — with zero external calls.
+Never commit `.env` or real API keys to version control.
 
-- The dataset is generated by `backend/scripts/generate_demo_data.py` (seeded; regenerating is reproducible) and is clearly labelled demo data — never presented as real football data.
-- Demo time is frozen at the generation date: live matches keep their minute/status until the dataset is regenerated.
+## Testing & Verification
 
-## Architecture
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system diagram, request flows, and folder structure; [docs/DATABASE.md](docs/DATABASE.md) for the full schema; [docs/INGESTION.md](docs/INGESTION.md) for the API-Football integration (rate limits, cache TTLs, coverage rules); [docs/ANALYTICS.md](docs/ANALYTICS.md) for the designed (not yet implemented) scoring/prediction engine.
-
-## Analytics & predictions (Phases 4–5)
-
-All scoring math lives in versioned services (`backend/app/services/analytics/`) — never inline in routes or UI:
-
-- **Player rating** (`player-score-v1`) — explainable composite: attack, chance creation, finishing, progression, defense, consistency, recent form. Per-90 rates against documented benchmarks, position profiles (GK scores use saves; outfield components are N/A — never zero — for keepers), small-sample shrinkage with a stated confidence level.
-- **Team strength** (`team-score-v1`) — attack/defense/consistency, league-normalized (50 = league average).
-- **Comparisons** (`comparison-thresholds-v1`) — deterministic rule table emits claims only when a metric delta clears its threshold, plus an overall verdict and a head-to-head summary.
-- **Insights & trending** (`insight-rules-v1` / `trending-v1`) — win/conceding streaks, home/away gaps, rating surges, recent-form deltas.
-- **Predictions** (`poisson-v1`) — λ_home = league home average × attack × defense-weakness, with shrinkage toward the league mean for small samples. Score matrix → 1X2 probabilities, most-likely score, over/under 2.5, BTTS. Every run is stored in `predictions` (unique per fixture+model) with an audited `prediction_runs` row and inputs hash; finished fixtures backfill `actual_result` for future backtesting.
-- **External signal** — API-Football's own `/predictions` payload is synced by the worker (never called at request time) and displayed as a separate, clearly-labelled card; it is never merged with our probabilities. Every prediction surface carries the fixed banner: *Predictions are probabilistic estimates based on historical and current data. They are not guaranteed outcomes.*
-
-The quota-protection rule in one line: **the browser never talks to API-Football.** Only the worker (and explicit CLI syncs) call the provider; the API serves from PostgreSQL/Redis.
-
-## Tests
+All tests run offline without network access or an API key (SQLite + static fake provider on the backend; Vitest + Testing Library on the frontend).
 
 ```bash
+# Backend tests & lint
 cd backend
-pytest            # 67 tests, SQLite + static fake provider — no API key, no network
-ruff check app scripts tests
+.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m ruff check app scripts tests
+
+# Frontend tests, typecheck & production build
+cd frontend
+npm test
+npx tsc --noEmit
+npm run build
 ```
 
-Coverage: response parsing, coverage guards, rate limiter, Redis cache (fakeredis), live client retry/error/batching (httpx MockTransport), demo client filters, Poisson model math (probability simplex, shrinkage, confidence), and end-to-end integration tests (mocked provider → normalization → DB → idempotency → read API → analytics services → predictions).
+## Limitations
 
-## Environment variables
+- Football outcomes are inherently stochastic. Model probabilities are estimates calibrated from historical match results and team scoring rates, not guarantees.
+- `poisson-v1` uses team season scoring/conceding averages with shrinkage toward the league mean (`POISSON_SHRINKAGE_MATCHES = 5.0`); it does not currently incorporate xG, tactical setups, or live injury/lineup news.
+- Track-record metrics (`model-metrics-v1`) apply a strict pre-kickoff leakage guard and flag samples below 30 scored predictions as indicative only.
+- Missing statistics reflect actual coverage gaps from the upstream competition feed rather than application errors.
 
-See [.env.example](.env.example) for the full list with comments. Security-relevant ones (`API_FOOTBALL_KEY`, `DATABASE_URL`, `JWT_SECRET`, Redis credentials) are server-side only; the frontend receives only `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_DEMO_MODE`.
+## TODO & Suggested Improvements
 
-## What is NOT built yet
+### Product & Hardening
+- [ ] **Phase 6 (Auth & Favorites)**: Implement user registration/login endpoints (`JWT_SECRET` is reserved) and `/favorites` endpoints backed by the existing `users` and `favorites` tables.
+- [ ] **Default Model Promotion**: Evaluate `poisson-v1.1` (venue splits + Dixon-Coles) against `poisson-v1` on a large sample of real, leak-free backfilled predictions before changing `DEFAULT_PREDICTION_MODEL_VERSION`.
+- [ ] **Walk-Forward Backtest Harness**: Build a strictly prior-per-fixture feature builder (using only pre-match data rather than end-of-season aggregates) to benchmark V2 models fairly.
+- [ ] **Calibration Metrics**: Implement reliability-bin calibration metrics (`calibration_*`) in `ModelMetricsService` and display calibration curves on the league Track Record tab.
+- [ ] **Clean-Clone Docker Verification**: Add an automated end-to-end smoke check (e.g., Playwright over Docker Compose demo mode) verifying all core routes and styles render cleanly.
 
-Deliberately sequenced by the master plan (not stubs — simply not started):
-
-- **Phase 6 – Hardening**: auth + favorites endpoints, full Docker-verification from a clean clone.
-- **V2** (architected for in the schema, not implemented): ensemble/Elo/LightGBM models behind the `PredictionModel` ABC, backtesting with stored `actual_result` ground truth, Monte Carlo simulation, scouting, report generator, generalized insight engine, personalized dashboard. See docs/ANALYTICS.md and the master plan §3–§4.
-
-## Limitations (honesty section, will grow with V2)
-
-- Football outcomes are highly stochastic; any probability surface is an estimate, never a guarantee — every prediction surface states this.
-- **The model's track record is measurable and published**: accuracy, multiclass log-loss and Brier score over backfilled, pre-kickoff predictions are computed by the `compute_model_metrics` job (`python -m scripts.sync metrics --league <id> --season <year>`, or the daily worker task) and shown on the league page's "Track record" tab next to a naive frequency baseline (`baseline-frequency-v1`) scored over the same fixtures. Predictions generated after kickoff are excluded from scoring (leakage guard). With no scored predictions the surface shows an empty state — never placeholder numbers.
-- The Poisson model is a V1 baseline: it uses season scoring/conceding rates with league normalization and shrinkage, not xG or squad data. Confidence labels (low/medium/high) reflect sample size.
-- Missing statistics reflect **real coverage gaps** in the source competition data, not bugs — the UI renders them as N/A (including rating components).
-- Small samples (early season, newly promoted teams) reduce confidence; the track-record card says so explicitly below 30 scored predictions.
-- The demo dataset is fictional and frozen in time; live data quality is bounded by API-Football's coverage and refresh cadences.
+### Architecture, Performance & UX
+- [ ] **Schema Indexes & Query Tuning**: Add a dedicated `fixture_id` column (or indexed lookup) on `prediction_runs` instead of scanning JSON `params` in Python for inputs-hash checks, and add `GET /api/v1/fixtures` pagination in SQL (`LIMIT`/`OFFSET`) rather than loading all matching rows before slicing.
+- [ ] **Cache Analytics Endpoints in Redis**: Cache expensive read aggregates (`GET /dashboard`, `GET /leagues/{id}/standings`, `GET /teams/{id}/strength`) with short TTLs invalidated on sync completion.
+- [ ] **League Discovery UI**: Add a leagues directory page (`/leagues`) or dropdown switcher on the dashboard so users with multiple `TARGET_LEAGUE_IDS` can switch competitions directly from the UI.
+- [ ] **V2 Modeling & Simulation**: Implement Elo ratings, gradient-boosted/ensemble models behind `PredictionModel`, Monte Carlo season simulations (`simulation_runs`), and exportable analytics reports (`analytics_reports`).

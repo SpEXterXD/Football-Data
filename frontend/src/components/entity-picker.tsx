@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSearch } from "@/lib/queries";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { SearchHit } from "@/lib/types";
 
 /** Search-driven subject selector for the comparison pages. */
@@ -18,7 +19,8 @@ export function EntityPicker({
 }) {
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
-  const { data, isFetching } = useSearch(query);
+  const debouncedQuery = useDebouncedValue(query, 200);
+  const { data, isFetching } = useSearch(debouncedQuery);
   const hits = (data?.results ?? []).filter((hit) => hit.entity_type === kind);
   const showResults = focused && query.trim().length >= 2;
 
@@ -39,6 +41,12 @@ export function EntityPicker({
         onChange={(event) => setQuery(event.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setFocused(false);
+            event.currentTarget.blur();
+          }
+        }}
         className="w-full rounded border border-line bg-surface-2 px-2.5 py-1.5 text-sm placeholder:text-faint focus-visible:border-accent"
       />
       <div

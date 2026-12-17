@@ -70,7 +70,7 @@ def main() -> None:
     args = parser.parse_args()
     settings = get_settings()
     if settings.demo_mode:
-        logger.warning("DEMO_MODE=true — syncs will read the local demo dataset, not the live API")
+        logger.warning("DEMO_MODE=true: syncs will read the local demo dataset, not the live API")
 
     provider = make_provider(settings)
     with SessionLocal() as db:

@@ -2,7 +2,7 @@
 
 Every score returns `{overall, components{...}, weights_version}`. Components
 are computed from stored season statistics (per-90 where minutes allow) and the
-recent match log; nothing is invented — a component with missing inputs is
+recent match log; nothing is invented. A component with missing inputs is
 `None` and excluded from the weighted mean, and the UI renders it as N/A.
 """
 
@@ -123,7 +123,7 @@ class PlayerRatingService:
         }
 
     def _league_max_appearances(self, league_id: int | None, season: int | None) -> int | None:
-        """Most appearances by any peer in the same league-season — the availability
+        """Most appearances by any peer in the same league-season; the availability
         denominator tracks how far the season has actually progressed."""
         from sqlalchemy import func
 
@@ -146,7 +146,7 @@ class PlayerRatingService:
             stats_query = stats_query.filter(PlayerSeasonStatistic.season == season)
         if league_id is not None:
             stats_query = stats_query.filter(PlayerSeasonStatistic.league_id == league_id)
-        stats = stats_query.first()
+        stats = stats_query.order_by(PlayerSeasonStatistic.season.desc()).first()
         if stats is None:
             return {
                 "version": PLAYER_SCORE_VERSION,

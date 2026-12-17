@@ -22,7 +22,7 @@ const BASE_FIXTURE_PREDICTION: FixturePrediction = {
   },
   external: {
     provider: "API-Football",
-    label: "External signal — API-Football",
+    label: "External signal: API-Football",
     advice: "Win or draw: Westcliff Albion",
     probabilities: { home: 0.84, draw: 0.11, away: 0.05 },
     expected_goals: null,
@@ -63,7 +63,7 @@ describe("PredictionCard", () => {
 
   it("shows the labelled external signal separately when present", () => {
     render(<PredictionCard prediction={BASE_FIXTURE_PREDICTION} />);
-    expect(screen.getByText("External signal — API-Football")).toBeInTheDocument();
+    expect(screen.getByText("External signal: API-Football")).toBeInTheDocument();
     expect(screen.getByText(/never merged with our model output/i)).toBeInTheDocument();
   });
 

@@ -159,7 +159,7 @@ BASELINE_SMOOTHING_ALPHA = 1.0
 LOG_LOSS_CLIP = 1e-7
 # Below this sample size the track record is flagged as indicative only.
 METRICS_LOW_SAMPLE_THRESHOLD = 30
-METRICS_LOW_SAMPLE_NOTE = "Sample is small — treat these numbers as indicative, not conclusive."
+METRICS_LOW_SAMPLE_NOTE = "Sample is small; treat these numbers as indicative, not conclusive."
 
 # ── Prediction presentation (spec: responsible language, always shown) ───────
 PREDICTION_BANNER = (
@@ -183,4 +183,4 @@ POISSON_SPLIT_MIN_MATCHES = 2
 # Dixon-Coles low-score correction rho (poisson-v1.1). 0 disables the correction.
 # Classic parameterization: tau(0,0)=1-λμρ, tau(0,1)=1+λρ, tau(1,0)=1+μρ, tau(1,1)=1-ρ.
 DC_RHO = -0.05
-PROVIDER_PREDICTION_LABEL = "External signal — API-Football"
+PROVIDER_PREDICTION_LABEL = "External signal: API-Football"

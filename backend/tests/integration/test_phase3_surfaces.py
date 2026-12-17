@@ -188,3 +188,42 @@ def test_search_includes_fixtures(client, fake_provider):
     assert len(fixture_hits) >= 1
     # Most recent Alpha fixture first (an away win at Delta), then home matches.
     assert any("Alpha FC" in hit["label"] for hit in fixture_hits)
+
+
+def test_team_and_player_overview_without_season_defaults_gracefully(client, fake_provider):
+    ingest_everything(fake_provider)
+
+    overview = client.get("/api/v1/teams/101/overview").json()
+    assert overview["team"]["name"] == "Alpha FC"
+    assert overview["standings"] is not None
+    assert overview["standings"]["rank"] == 1
+    assert overview["season_statistics"] is not None
+    assert overview["season_statistics"]["wins"] == 1
+
+    player = client.get("/api/v1/players/202/overview").json()
+    assert player["player"]["name"] == "Rex Striker"
+    assert player["season_statistics"] is not None
+    assert player["season_statistics"]["goals"] == 3
+
+
+def test_dashboard_without_season_resolves_fixtures(client, fake_provider):
+    ingest_everything(fake_provider)
+
+    payload = client.get("/api/v1/dashboard?league=42").json()
+    assert payload["league_id"] == 42
+    assert payload["season"] == 2025
+    assert payload["recent"]["total"] >= 1
+
+
+def test_dashboard_falls_back_when_target_season_has_no_fixtures(client, fake_provider, monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "target_season", 2026)
+    monkeypatch.setattr(get_settings(), "target_league_ids_raw", "42")
+    ingest_everything(fake_provider)
+
+    payload = client.get("/api/v1/dashboard").json()
+    assert payload["league_id"] == 42
+    assert payload["season"] == 2025
+    assert payload["recent"]["total"] >= 1
+
+

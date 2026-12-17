@@ -87,7 +87,7 @@ def refresh_predictions() -> dict:
     """Generate Poisson predictions for upcoming fixtures + refresh the external signal.
 
     Scheduled hourly (and after fixture syncs in live operation). Provider calls
-    happen here — never in read endpoints (quota-protection boundary).
+    happen here, never in read endpoints (quota-protection boundary).
     """
     settings = get_settings()
     stats: dict = {}

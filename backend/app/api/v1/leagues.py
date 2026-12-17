@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import paginate, pagination_params
 from app.db.models import League
@@ -91,6 +91,7 @@ def get_league_predictions(
         raise HTTPException(status_code=404, detail="League not found")
     rows = (
         db.query(Fixture, Prediction)
+        .options(joinedload(Fixture.home_team), joinedload(Fixture.away_team))
         .join(
             Prediction,
             and_(

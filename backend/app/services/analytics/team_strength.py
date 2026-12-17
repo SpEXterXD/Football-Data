@@ -66,7 +66,7 @@ class TeamStrengthService:
             stats_query = stats_query.filter(TeamSeasonStatistic.season == season)
         if league_id is not None:
             stats_query = stats_query.filter(TeamSeasonStatistic.league_id == league_id)
-        stats = stats_query.first()
+        stats = stats_query.order_by(TeamSeasonStatistic.season.desc()).first()
         if stats is None:
             return {
                 "version": TEAM_SCORE_VERSION,

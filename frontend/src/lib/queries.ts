@@ -6,6 +6,7 @@ import type {
   Fixture,
   FixtureEvent,
   FixturePrediction,
+  League,
   LeagueModelMetrics,
   LeaguePredictionRow,
   Lineup,
@@ -32,7 +33,7 @@ export function useDashboard(league?: number, season?: number) {
   return useQuery({
     queryKey: ["dashboard", league, season],
     queryFn: () => apiFetch<DashboardPayload>(`/api/v1/dashboard${qs ? `?${qs}` : ""}`),
-    refetchInterval: 30_000,
+    refetchInterval: (query) => ((query.state.data?.live.total ?? 0) > 0 ? 30_000 : false),
   });
 }
 
@@ -44,29 +45,32 @@ export function useFixture(fixtureId: string) {
   });
 }
 
-export function useFixtureEvents(fixtureId: string, isLive: boolean) {
+export function useFixtureEvents(fixtureId: string, isLive: boolean, enabled = true) {
   return useQuery({
     queryKey: ["fixture", fixtureId, "events"],
     queryFn: () =>
       apiFetch<{ results: FixtureEvent[]; total: number }>(`/api/v1/fixtures/${fixtureId}/events`),
-    refetchInterval: isLive ? 15_000 : false,
+    enabled,
+    refetchInterval: enabled && isLive ? 15_000 : false,
   });
 }
 
-export function useFixtureLineups(fixtureId: string, isLive: boolean) {
+export function useFixtureLineups(fixtureId: string, isLive: boolean, enabled = true) {
   return useQuery({
     queryKey: ["fixture", fixtureId, "lineups"],
     queryFn: () => apiFetch<{ results: Lineup[]; total: number }>(`/api/v1/fixtures/${fixtureId}/lineups`),
-    refetchInterval: isLive ? 30_000 : false,
+    enabled,
+    refetchInterval: enabled && isLive ? 30_000 : false,
   });
 }
 
-export function useFixtureStatistics(fixtureId: string, isLive: boolean) {
+export function useFixtureStatistics(fixtureId: string, isLive: boolean, enabled = true) {
   return useQuery({
     queryKey: ["fixture", fixtureId, "statistics"],
     queryFn: () =>
       apiFetch<{ results: TeamMatchStats[]; total: number }>(`/api/v1/fixtures/${fixtureId}/statistics`),
-    refetchInterval: isLive ? 15_000 : false,
+    enabled,
+    refetchInterval: enabled && isLive ? 15_000 : false,
   });
 }
 
@@ -85,20 +89,34 @@ export function usePlayerOverview(playerId: string, season?: number) {
   });
 }
 
-export function useLeagueStandings(leagueId: string, season: number) {
+export function useLeague(leagueId: string) {
+  return useQuery({
+    queryKey: ["league", leagueId],
+    queryFn: () => apiFetch<League>(`/api/v1/leagues/${leagueId}`),
+  });
+}
+
+export function useLeagueStandings(leagueId: string, season: number, enabled = true) {
   return useQuery({
     queryKey: ["league", leagueId, "standings", season],
     queryFn: () =>
       apiFetch<{ results: StandingsRow[]; total: number }>(
         `/api/v1/leagues/${leagueId}/standings?season=${season}`
       ),
+    enabled: enabled && Number.isFinite(season),
   });
 }
 
-export function useTopScorers(leagueId: string, season: number, metric: "topscorers" | "topassists") {
+export function useTopScorers(
+  leagueId: string,
+  season: number,
+  metric: "topscorers" | "topassists",
+  enabled = true
+) {
   return useQuery({
     queryKey: ["league", leagueId, metric, season],
     queryFn: () => apiFetch<{ results: TopPlayer[]; total: number }>(`/api/v1/leagues/${leagueId}/${metric}?season=${season}`),
+    enabled: enabled && Number.isFinite(season),
   });
 }
 
@@ -164,20 +182,22 @@ export function useFixturePrediction(fixtureId: string, enabled: boolean) {
   });
 }
 
-export function useLeaguePredictions(leagueId: string, season: number) {
+export function useLeaguePredictions(leagueId: string, season: number, enabled = true) {
   return useQuery({
     queryKey: ["league", leagueId, "predictions", season],
     queryFn: () =>
       apiFetch<{ results: LeaguePredictionRow[]; total: number; banner: string }>(
         `/api/v1/leagues/${leagueId}/predictions?season=${season}`
       ),
+    enabled: enabled && Number.isFinite(season),
   });
 }
 
-export function useLeagueModelMetrics(leagueId: string, season: number) {
+export function useLeagueModelMetrics(leagueId: string, season: number, enabled = true) {
   return useQuery({
     queryKey: ["league", leagueId, "model-metrics", season],
     queryFn: () => apiFetch<LeagueModelMetrics>(`/api/v1/leagues/${leagueId}/model-metrics?season=${season}`),
+    enabled: enabled && Number.isFinite(season),
   });
 }
 

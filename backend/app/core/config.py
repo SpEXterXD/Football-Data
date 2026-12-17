@@ -1,15 +1,16 @@
-"""Application settings. Every external-system knob is an env-tunable — no blind hard-codes."""
+"""Application settings. Every external-system knob is an env-tunable."""
 
 from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -42,7 +43,7 @@ class Settings(BaseSettings):
     api_football_max_retries: int = 3
     api_football_fixture_batch_size: int = 20  # max ids per `fixtures?ids=` request
 
-    # Cache TTLs (seconds) — per endpoint family; see docs/INGESTION.md
+    # Cache TTLs (seconds) per endpoint family; see docs/INGESTION.md
     cache_ttl_leagues: int = 86_400
     cache_ttl_teams: int = 86_400
     cache_ttl_players: int = 86_400
@@ -69,7 +70,10 @@ class Settings(BaseSettings):
     sync_runs_retention_days: int = 90
 
     # Sync targets for scheduled jobs (demo league by default; set real league ids for live mode)
-    target_league_ids_raw: str = "9001"
+    target_league_ids_raw: str = Field(
+        "9001",
+        validation_alias=AliasChoices("target_league_ids", "target_league_ids_raw"),
+    )
     target_season: int = 2026
 
     # API

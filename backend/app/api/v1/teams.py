@@ -44,9 +44,32 @@ def get_team_overview(
     stats_row = None
     standings_row = None
     resolved_league = league_id
+    if season is None:
+        latest_stat = (
+            db.query(TeamSeasonStatistic.season, TeamSeasonStatistic.league_id)
+            .filter(TeamSeasonStatistic.team_id == team_id)
+            .order_by(TeamSeasonStatistic.season.desc())
+            .first()
+        )
+        if latest_stat:
+            season = latest_stat[0]
+            if resolved_league is None:
+                resolved_league = latest_stat[1]
+        else:
+            latest_fixture = (
+                db.query(Fixture.season, Fixture.league_id)
+                .filter((Fixture.home_team_id == team_id) | (Fixture.away_team_id == team_id))
+                .order_by(Fixture.season.desc())
+                .first()
+            )
+            if latest_fixture:
+                season = latest_fixture[0]
+                if resolved_league is None:
+                    resolved_league = latest_fixture[1]
+
     if season is not None:
-        standings_row = _standings_row(db, team_id, season, league_id)
-        if standings_row is not None:
+        standings_row = _standings_row(db, team_id, season, resolved_league)
+        if standings_row is not None and resolved_league is None:
             resolved_league = standings_row.league_id
 
     if season is not None and resolved_league is not None:
@@ -83,13 +106,15 @@ def get_team_overview(
         .limit(5)
     ]
 
-    squad = (
+    squad_query = (
         db.query(Player, PlayerSeasonStatistic)
         .join(PlayerSeasonStatistic, PlayerSeasonStatistic.player_id == Player.id)
-        .filter(
-            PlayerSeasonStatistic.team_id == team_id,
-            PlayerSeasonStatistic.season == (season if season is not None else PlayerSeasonStatistic.season),
-        )
+        .filter(PlayerSeasonStatistic.team_id == team_id)
+    )
+    if season is not None:
+        squad_query = squad_query.filter(PlayerSeasonStatistic.season == season)
+    squad = (
+        squad_query
         .order_by(PlayerSeasonStatistic.appearances.desc().nullslast(), Player.name)
         .limit(40)
         .all()

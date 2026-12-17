@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/feedback";
 import { VerdictCard } from "@/components/comparison";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { orDash } from "@/lib/format";
+import { orDash, parsePositiveInt, parseSeasonParam } from "@/lib/format";
 import { usePlayerComparison } from "@/lib/queries";
 import type { ComparisonSubject } from "@/lib/types";
 
@@ -28,8 +28,9 @@ function MetricTable({ a, b }: { a: ComparisonSubject; b: ComparisonSubject }) {
     (key) => a.metrics[key] !== null || b.metrics[key] !== null
   );
   return (
-    <table className="w-full">
-      <caption className="sr-only">Per-90 metric comparison</caption>
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <caption className="sr-only">Per-90 metric comparison</caption>
       <thead>
         <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-faint">
           <th scope="col" className="px-3 py-1.5 text-right font-medium">{a.name}</th>
@@ -48,7 +49,8 @@ function MetricTable({ a, b }: { a: ComparisonSubject; b: ComparisonSubject }) {
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }
 
@@ -56,10 +58,9 @@ function ComparePlayersContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [seasonInput, setSeasonInput] = useState("");
-  const a = searchParams.get("a") ? Number(searchParams.get("a")) : undefined;
-  const b = searchParams.get("b") ? Number(searchParams.get("b")) : undefined;
-  const seasonParam = searchParams.get("season");
-  const season = seasonParam ? Number(seasonParam) : undefined;
+  const a = parsePositiveInt(searchParams.get("a"));
+  const b = parsePositiveInt(searchParams.get("b"));
+  const season = parseSeasonParam(searchParams.get("season"));
 
   const query = usePlayerComparison(a, b, season);
 

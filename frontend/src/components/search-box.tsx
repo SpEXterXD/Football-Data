@@ -2,8 +2,10 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { useSearch } from "@/lib/queries";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { SearchHit } from "@/lib/types";
 
 const ROUTES: Record<SearchHit["entity_type"], string> = {
@@ -14,10 +16,12 @@ const ROUTES: Record<SearchHit["entity_type"], string> = {
 };
 
 export function SearchBox() {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { data, isFetching } = useSearch(query);
+  const debouncedQuery = useDebouncedValue(query, 200);
+  const { data, isFetching } = useSearch(debouncedQuery);
 
   const hits = data?.results ?? [];
   const showResults = focused && query.trim().length >= 2;
@@ -28,7 +32,8 @@ export function SearchBox() {
       onSubmit={(event) => {
         event.preventDefault();
         if (query.trim().length >= 2) {
-          window.location.href = `/search?q=${encodeURIComponent(query.trim())}`;
+          setFocused(false);
+          router.push(`/search?q=${encodeURIComponent(query.trim())}`);
         }
       }}
     >
@@ -50,6 +55,12 @@ export function SearchBox() {
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setFocused(false);
+              inputRef.current?.blur();
+            }
+          }}
           className="w-48 rounded border border-line bg-surface-2 px-2.5 py-1.5 text-sm placeholder:text-faint focus-visible:border-accent sm:w-60"
         />
         <div

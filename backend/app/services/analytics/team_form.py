@@ -1,4 +1,4 @@
-"""Team form computation (rolling results, PPG splits). Services only — no inline math in routes."""
+"""Team form computation (rolling results, PPG splits). Services only (no inline math in routes)."""
 
 from __future__ import annotations
 

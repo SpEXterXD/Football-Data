@@ -1,6 +1,6 @@
-# Architecture — Football Intelligence
+# Architecture: Football Intelligence
 
-Status: **Phases 1–5 implemented** (Infrastructure, Data layer, Core UI, Analytics, Prediction). Phase 6 (auth + favorites) and V2 (ensemble models, backtesting, simulation) are sequenced in the master spec and not yet built. See `README.md` → "What is NOT built yet".
+Phases 1 to 5 are implemented (infrastructure, data layer, core UI, analytics, and prediction) along with the prediction track record and audit retention jobs. Phase 6 (authentication and favorites) and V2 features (ensemble models, walk-forward backtesting, season simulation, reports) are planned in the backlog.
 
 ## 1. System overview
 
@@ -59,7 +59,7 @@ Analytics services live in `services/analytics` (form, insights, ratings, streng
 
 **Ingestion path:** beat schedule or manual `python -m scripts.sync <thing>` → sync service → `ApiFootballClient` (Redis cache → rate limiter → HTTPS) → normalization → idempotent upserts → `sync_runs` audit row.
 
-**Prediction path:** the worker (`refresh_predictions`, hourly) generates Poisson predictions for not-started fixtures — skipping fixtures whose inputs hash (model version + feature inputs) is unchanged — syncs the provider's external signal into `provider_predictions`, and backfills `actual_result` for finished fixtures. `compute_model_metrics` (daily) scores the stored predictions into `model_metrics`; `prune_retention` (daily) bounds the audit tables. The read API serves stored predictions; `GET /fixtures/{id}/prediction` generates on demand for not-started fixtures when no stored prediction matches the current inputs hash — an **intentional trade-off**: a GET triggers an audited DB write for fresh fixtures, keeping the demo path zero-config; repeat calls with unchanged data are read-only, and `POST /fixtures/{id}/prediction/refresh` forces regeneration.
+**Prediction path:** the worker (`refresh_predictions`, hourly) generates Poisson predictions for not-started fixtures (skipping fixtures whose inputs hash of model version and feature inputs is unchanged), syncs the provider's external signal into `provider_predictions`, and backfills `actual_result` for finished fixtures. `compute_model_metrics` (daily) scores the stored predictions into `model_metrics`; `prune_retention` (daily) bounds the audit tables. The read API serves stored predictions; `GET /fixtures/{id}/prediction` generates on demand for not-started fixtures when no stored prediction matches the current inputs hash. This is an intentional trade-off: a GET triggers an audited DB write for fresh fixtures to keep the demo path zero-config, repeat calls with unchanged data are read-only, and `POST /fixtures/{id}/prediction/refresh` forces regeneration.
 
 **Demo path:** identical, but the client is `DemoApiClient` (reads `backend/demo_data/api-football/*.json`) and the cache/rate-limiter are bypassed. `scripts/bootstrap_demo.py` (also run automatically at backend startup when the DB is empty) ingests the demo dataset into PostgreSQL so every endpoint works immediately.
 
@@ -89,12 +89,12 @@ fut/
 └── .env.example
 ```
 
-Ingestion / analytics / ML concerns stay separated: transport (`services/api_football`) knows HTTP, `services/ingestion` knows persistence, `services/analytics` knows only domain math, and prediction models live behind the `PredictionModel` ABC (`services/analytics/models/` — Poisson is the first implementation; Elo/LightGBM/ensembles slot in for V2, see `docs/ANALYTICS.md`). Nothing above the service layer does scoring math inline.
+Ingestion, analytics, and ML concerns stay separated: transport (`services/api_football`) knows HTTP, `services/ingestion` knows persistence, `services/analytics` knows only domain math, and prediction models live behind the `PredictionModel` ABC (`services/analytics/models/`: Poisson is the first implementation; Elo/LightGBM/ensembles slot in for V2, see `docs/ANALYTICS.md`). Nothing above the service layer does scoring math inline.
 
-## 6. Frontend architecture (current + planned)
+## 6. Frontend architecture
 
-- App Router; data via TanStack Query only (no duplicated fetch logic); API base from `NEXT_PUBLIC_API_URL`.
-- Design tokens are CSS variables in `src/app/globals.css` mapped through `tailwind.config.ts` — no default shadcn palette; dense/low-motion register per spec §5.1 dials.
+- App Router; data fetching via TanStack Query only (no duplicated fetch logic); API base from `NEXT_PUBLIC_API_URL`.
+- Design tokens are CSS variables in `src/app/globals.css` mapped through `tailwind.config.ts` with a compact dark layout.
 - Motion is limited to number counters / bar fills on live data, always behind `prefers-reduced-motion`.
 - All list/timeline rendering uses semantic tables/lists, `tabular-nums`, `Intl.*` formatting, URL-carried filter state.
 - Analytics surfaces: player Rating tab, team Strength card, match Prediction tab (model + labelled external signal + fixed banner), `/compare/teams` & `/compare/players` with URL-carried subjects, `/search` full page.

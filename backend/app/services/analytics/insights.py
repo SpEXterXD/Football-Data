@@ -2,7 +2,7 @@
 
 Rules are data (thresholds in `config.py`), emit typed objects
 (code/severity/title/body/entity/evidence), and are computed from the same
-tables the rest of the app reads — never invented.
+tables the rest of the app reads; nothing is invented.
 """
 
 from __future__ import annotations
@@ -73,15 +73,29 @@ def _result(fixture: Fixture, team_id: int) -> tuple[str, int, int]:
 class InsightService:
     def __init__(self, db: Session) -> None:
         self.db = db
+        self._team_fixtures_cache: dict[tuple[int, int], tuple[dict[int, list[Fixture]], dict[int, str]]] = {}
+
+    def _finished_with_names(
+        self, league_id: int, season: int
+    ) -> tuple[dict[int, list[Fixture]], dict[int, str]]:
+        key = (league_id, season)
+        if key not in self._team_fixtures_cache:
+            from app.db.models import Team
+
+            per_team = _team_finished_fixtures(self.db, league_id, season)
+            name_lookup = (
+                {t.id: t.name for t in self.db.query(Team).filter(Team.id.in_(per_team.keys()))}
+                if per_team
+                else {}
+            )
+            self._team_fixtures_cache[key] = (per_team, name_lookup)
+        return self._team_fixtures_cache[key]
 
     # ------------------------------------------------------------- team rules
 
     def _team_insights(self, league_id: int, season: int) -> list[Insight]:
         insights: list[Insight] = []
-        per_team = _team_finished_fixtures(self.db, league_id, season)
-        from app.db.models import Team
-
-        name_lookup = {t.id: t.name for t in self.db.query(Team).filter(Team.id.in_(per_team.keys()))}
+        per_team, name_lookup = self._finished_with_names(league_id, season)
 
         t = INSIGHT_THRESHOLDS
         for team_id, fixtures in per_team.items():
@@ -264,10 +278,7 @@ class InsightService:
         Early in a season (fewer than 2×window finished matches) the split falls back
         to halving whatever each team has, so deltas exist from 4 matches onward.
         """
-        per_team = _team_finished_fixtures(self.db, league_id, season)
-        from app.db.models import Team
-
-        name_lookup = {t.id: t.name for t in self.db.query(Team).filter(Team.id.in_(per_team.keys()))}
+        per_team, name_lookup = self._finished_with_names(league_id, season)
         w = TRENDING_WINDOW
 
         def ppg(fixtures: list[Fixture], team_id: int) -> float | None:
